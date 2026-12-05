@@ -1,0 +1,420 @@
+"""수집 원본(data/raw) → 화면용 파일(site/data). 사용법: python scripts/build.py"""
+import math
+import re
+import shutil
+from datetime import date, datetime, timedelta
+
+from common import CFG, KST, RAW, SITE, dart_url, load, log, num, p, save, today, universe, ymd
+
+U = universe()
+BY_CORP = {u['corp']: u for u in U}
+T = today()
+PR = load(p(RAW, 'prices.json'), {})
+SH = load(p(RAW, 'shares.json'), {})
+DISC = load(p(RAW, 'disc.json'), {})
+NEWS = load(p(RAW, 'news.json'), {})
+FIN = load(p(RAW, 'fin.json'), {})
+IPO_RAW = load(p(RAW, 'ipo.json'), {})
+IPO_OV = load(p(CFG, 'ipo_overrides.json'), {})
+KDR = {'코오롱티슈진': 5}
+OVM = load(p(CFG, 'overhang_manual.json'), {'rows': [], 'fix': {}})  # 보통주 1주 = KDR 5주
+
+MINOR = re.compile(r'분기보고서|반기보고서|사업보고서|기업설명회|대량보유|소유상황|소유주식|대규모기업집단|공정거래|지급수단|지속가능|권리락|매매거래정지|본점|주식매수선택권|자기주식|기업지배구조|감사보고서|정정신고서제출요구|기타경영사항\(자율공시\)\(투자설명회')
+
+
+def tick(u):
+    return u['code'] + ('.KS' if u['mkt'] == '코스피' else '.KQ')
+
+
+def downsample(d, c, keep_days=730):
+    cut = (T - timedelta(days=keep_days)).isoformat()
+    od, oc = [], []
+    for i, (a, b) in enumerate(zip(d, c)):
+        if a >= cut:
+            od.append(a); oc.append(b); continue
+        nxt = d[i + 1] if i + 1 < len(d) else None
+        if nxt is None or date.fromisoformat(nxt).isocalendar()[1] != date.fromisoformat(a).isocalendar()[1]:
+            od.append(a); oc.append(b)
+    return od, oc
+
+
+def start_date(asof, per):
+    a = date.fromisoformat(asof)
+    if per == 'YTD':
+        return date(a.year - 1, 12, 31).isoformat()
+    months = {'1개월': 1, '3개월': 3, '6개월': 6, '1년': 12, '3년': 36, '5년': 60}[per]
+    y, m = a.year, a.month - months
+    while m <= 0:
+        m += 12; y -= 1
+    return date(y, m, min(a.day, 28)).isoformat()
+
+
+def ret(d, c, asof, per):
+    s = start_date(asof, per)
+    i = next((k for k, x in enumerate(d) if x >= s), None)
+    if i is None or not c:
+        return None
+    if d[i] > s and i > 0:
+        i -= 1
+    if d[0] > s and per not in ('1개월', '3개월'):
+        return None  # 기간 전체 데이터 없음
+    return round((c[-1] / c[i] - 1) * 100, 2)
+
+
+# ================================================================ 주가·요약·종목 파일
+def build_prices():
+    kq, ks = PR.get('^KQ11'), PR.get('^KS11')
+    asof = kq['d'][-1]
+    PERS = ['1개월', '3개월', '6개월', 'YTD', '1년', '3년', '5년']
+    idx = {'코스닥': {per: ret(kq['d'], kq['c'], asof, per) for per in PERS},
+           '코스피': {per: ret(ks['d'], ks['c'], asof, per) for per in PERS}}
+    comps = []
+    for u in U:
+        s = PR.get(tick(u))
+        if not s:
+            continue
+        last = s['c'][-1]
+        sh = SH.get(u['code'])
+        r = {per: ret(s['d'], s['c'], asof, per) for per in PERS}
+        ex = None
+        if r['YTD'] is not None and idx[u['mkt']]['YTD'] is not None:
+            ex = round(r['YTD'] - idx[u['mkt']]['YTD'], 2)
+        comps.append({'n': u['name'], 'c': u['code'], 'm': u['mkt'], 's': u['sec'], 'w': bool(u.get('watch')),
+                      'last': last, 'mc': round(last * sh) if sh else None, 'r': r, 'ex': ex, 'first': s['d'][0]})
+        d, c = downsample(s['d'], s['c'])
+        disc = [x for x in DISC.get(u['corp'], []) if not (MINOR.search(x['t']) and x['d'] < (T - timedelta(days=365)).isoformat())]
+        save(p(SITE, 'co', u['code'] + '.json'), {'d': d, 'c': c, 'disc': disc, 'news': NEWS.get(u['code'], [])})
+    kd, kc = downsample(kq['d'], kq['c'])
+    sd, sc = downsample(ks['d'], ks['c'])
+    save(p(SITE, 'summary.json'), {'asof': asof, 'generated': datetime.now(KST).strftime('%Y-%m-%d %H:%M'),
+                                   'idx': {'코스닥': {'d': kd, 'c': kc}, '코스피': {'d': sd, 'c': sc}},
+                                   'idxr': idx, 'companies': comps})
+    log('summary', len(comps), 'asof', asof)
+    return asof
+
+
+def build_feeds():
+    cut = (T - timedelta(days=90)).isoformat()
+    rec = []
+    for u in U:
+        for x in DISC.get(u['corp'], []):
+            if x['d'] >= cut:
+                rec.append({'c': u['code'], **x})
+    rec.sort(key=lambda x: x['d'], reverse=True)
+    save(p(SITE, 'disc_recent.json'), rec)
+    nw = []
+    cut30 = (T - timedelta(days=31)).isoformat()
+    for u in U:
+        for x in NEWS.get(u['code'], []):
+            if x['d'] >= cut30:
+                nw.append({'c': u['code'], **x})
+    nw.sort(key=lambda x: x['d'], reverse=True)
+    save(p(SITE, 'news.json'), nw)
+    log('feeds disc', len(rec), 'news', len(nw))
+
+
+# ================================================================ 재무·자금조달·CB
+def rows_pick(rows, sj, ids=(), names=(), field='thstrm_amount'):
+    for r in rows or []:
+        if sj and r['sj_div'] not in sj:
+            continue
+        nm = re.sub(r'\s', '', r['account_nm'] or '')
+        if r['account_id'] in ids or nm in names:
+            v = num(r.get(field))
+            if v is not None:
+                return v
+    return None
+
+
+INC = re.compile(r'현금|금융상품|금융자산|투자자산|단기투자|예치|예금|신탁|수익증권|채무증권|당기손익|상각후원가')
+EXC = re.compile(r'매출채권|파생|대여금|미수|선급|비금융|채권|법인세|보증금|관계기업|종속|공동기업|리스')
+
+
+def liquidity(rows):
+    sec = None; core = 0; ext = 0; items = []
+    for r in rows or []:
+        if r['sj_div'] != 'BS':
+            continue
+        aid = r['account_id']; nm = re.sub(r'\s', '', r['account_nm'] or ''); v = num(r['thstrm_amount'])
+        if aid == 'ifrs-full_CurrentAssets' or nm == '유동자산':
+            sec = 'C'; continue
+        if aid == 'ifrs-full_NoncurrentAssets' or nm == '비유동자산':
+            sec = 'N'; continue
+        if aid in ('ifrs-full_Liabilities', 'ifrs-full_CurrentLiabilities') or nm == '부채총계':
+            sec = 'L'
+        if not v or v <= 0 or sec not in ('C', 'N'):
+            continue
+        if sec == 'C' and INC.search(nm) and not EXC.search(nm):
+            core += v; items.append(['C', nm, round(v / 1e8, 1)])
+        elif sec == 'N' and (nm in ('장기금융상품', '금융기관예치금', '장기예금') or aid == 'dart_LongTermDepositsNotClassifiedAsCashEquivalents'):
+            core += v; items.append(['C', nm, round(v / 1e8, 1)])
+        elif sec == 'N' and ('금융자산' in nm or '투자부동산' in nm or '금융상품' in nm or '투자자산' in nm) and not EXC.search(nm):
+            ext += v; items.append(['E', nm, round(v / 1e8, 1)])
+    return core, ext, items
+
+
+OCF_IDS = ('ifrs-full_CashFlowsFromUsedInOperatingActivities',)
+OCF_NM = ('영업활동현금흐름', '영업활동으로인한현금흐름', '영업활동으로인한순현금흐름')
+EQ_IDS = ('ifrs-full_Equity',); EQ_NM = ('자본총계',)
+PBT_IDS = ('ifrs-full_ProfitLossBeforeTax',)
+PBT_NM = ('법인세비용차감전순이익(손실)', '법인세비용차감전순손실', '법인세비용차감전순이익', '법인세차감전순이익(손실)')
+REV_IDS = ('ifrs-full_Revenue',); REV_NM = ('매출액', '수익(매출액)', '영업수익', '매출')
+MONTHS = {'11013': 3, '11012': 6, '11014': 9, '11011': 12}
+PEND = {'11013': '03-31', '11012': '06-30', '11014': '09-30', '11011': '12-31'}
+
+
+def parse_fix(fx):
+    """전환가·행사가 조정 공시 → [{key,before,after,amt,shares_after,floor,pct,pref}]"""
+    t = fx['txt']; out = []
+    kind = 'BW' if '행사가액' in fx['t'] else 'CB'
+    pref = '전환주식' in fx['t']
+    fl = None
+    for pat in (r'최저\s*조정\s*가액[^0-9]{0,60}?([\d,]{3,})\s*원', r'조정\s*한도[^0-9]{0,15}?([\d,]{3,})', r'최저\s*전환가액[^0-9]{0,30}?([\d,]{3,})'):
+        m = re.search(pat, t)
+        if m:
+            fl = num(m.group(1)); break
+    pm = re.search(r'(?:최저|하한|한도|발행\s*당시\s*전환가[격액])[^%]{0,90}?(\d{2})\s*%', t)
+    pct = int(pm.group(1)) if pm else None
+    if pref:
+        m = re.search(r'조정후\s*전환가액\s*\(원\)\s*(?:비상장|상장)?\s*([\d,]+)\s+([\d,]+)', t)
+        s = re.search(r'조정후\s*전환가능\s*주식수\s*\(주\)\s*([\d,]+)\s+([\d,]+)\s+([\d,]+)', t)
+        if m:
+            b, a = num(m.group(1)), num(m.group(2))
+            sh_b = num(s.group(2)) if s else None; sh_a = num(s.group(3)) if s else None
+            out.append({'key': 'PREF:' + fx['d'][:7], 'kind': 'RCPS' if '상환' in t[:800] else 'CPS', 'no': fx['d'][:7].replace('-', '.') + ' 발행분',
+                        'before': b, 'after': a, 'amt': (sh_b * b) if (sh_b and b) else None, 'sh_after': sh_a,
+                        'floor': fl, 'pct': pct, 'date': fx['d'], 'r': fx['r']})
+        return out
+    i = t.find('조정에 관한 사항'); seg = t[i:i + 700] if i >= 0 else t[:900]
+    for no, b, a in re.findall(r'(\d+)\s+(?:비상장|상장)\s+([\d,]+)\s+([\d,]+)', seg):
+        j = t.find('주식수 변동'); seg2 = t[j:j + 900] if j >= 0 else ''
+        m = re.search(rf'(?:^|\s){no}\s+([\d,]{{6,}})\s+(?:KRW|USD|원화|[A-Z]{{3}})?[^0-9]*?([\d,]+)\s+([\d,]+)', seg2)
+        out.append({'key': f'{kind}{no}', 'kind': kind, 'no': f'{no}회', 'before': num(b), 'after': num(a),
+                    'amt': num(m.group(1)) if m else None, 'sh_after': num(m.group(3)) if m else None,
+                    'floor': fl if fl and fl <= num(b) else fl, 'pct': pct, 'date': fx['d'], 'r': fx['r']})
+    return out
+
+
+def build_fund(asof, summ):
+    by_code = {c['c']: c for c in summ}
+    ipo = load(p(SITE, 'ipo.json'), [])
+    ipo_by = {x['code']: x for x in ipo}
+    rows = []; ovh = []
+    for u in U:
+        f = FIN.get(u['corp'])
+        if not f or 'cur' not in f:
+            continue
+        sc = by_code.get(u['code'], {})
+        px = sc.get('last'); sh_out = SH.get(u['code'])
+        y, rc = f['period']; cur = f['cur']
+        cash, ext, litems = liquidity(cur)
+        o = rows_pick(cur, ('CF',), OCF_IDS, OCF_NM)
+        fyp = f.get(f'fy{y - 1 if rc != "11011" else y}')
+        ltm = None
+        if rc == '11011':
+            ltm = o
+        else:
+            a = rows_pick(fyp, ('CF',), OCF_IDS, OCF_NM); b = rows_pick(f.get('prev_same'), ('CF',), OCF_IDS, OCF_NM)
+            if None not in (a, b, o):
+                ltm = a - b + o
+        ann = o * 12 / MONTHS[rc] if o is not None else None
+        basis = 'LTM' if ltm is not None else ('연환산' if ann is not None else None)
+        oo = ltm if ltm is not None else ann
+        burn = -oo / 1e8 if (oo is not None and oo < 0) else 0
+        burnA = -ann / 1e8 if (ann is not None and ann < 0) else 0
+        eq = rows_pick(cur, ('BS',), EQ_IDS, EQ_NM)
+        cbc = (rows_pick(cur, ('BS',), ('dart_CurrentPortionOfConvertibleBonds',), ('유동성전환사채', '전환사채(유동)')) or 0) / 1e8
+        cbn = (rows_pick(cur, ('BS',), ('dart_ConvertibleBonds',), ('전환사채', '비유동전환사채')) or 0) / 1e8
+
+        def lb(rws, mult=1):
+            pbt = rows_pick(rws, ('IS', 'CIS'), PBT_IDS, PBT_NM, 'thstrm_add_amount') if rws is cur else None
+            if pbt is None:
+                pbt = rows_pick(rws, ('IS', 'CIS'), PBT_IDS, PBT_NM)
+            e = rows_pick(rws, ('BS',), EQ_IDS, EQ_NM)
+            if pbt is None or not e or e <= 0:
+                return None
+            return round(-pbt * mult / e * 100) if pbt < 0 else 0
+        fy1 = y - 1 if rc != '11011' else y
+        lbs = [lb(f.get(f'fy{fy1 - 1}')), lb(f.get(f'fy{fy1}')), lb(cur, 12 / MONTHS[rc]) if rc != '11011' else None]
+        rev = rows_pick(f.get(f'fy{fy1}'), ('IS', 'CIS'), REV_IDS, REV_NM)
+        # 조달 이력
+        raises = []
+        for c in f.get('cb', []):
+            raises.append({'d': ymd(c.get('bddd')), 'k': 'CB', 'a': num(c.get('bd_fta')), 'p': num(c.get('cv_prc')), 'h': c.get('bdis_mthn') or '', 'r': c['rcept_no']})
+        for c in f.get('bw', []):
+            raises.append({'d': ymd(c.get('bddd')), 'k': 'BW', 'a': num(c.get('bd_fta')), 'p': num(c.get('ex_prc')), 'h': c.get('bdis_mthn') or '', 'r': c['rcept_no']})
+        for c in f.get('ri', []):
+            a = sum(num(c.get(k)) or 0 for k in ('fdpp_fclt', 'fdpp_bsninh', 'fdpp_op', 'fdpp_dtrp', 'fdpp_ocsa', 'fdpp_etc'))
+            raises.append({'d': ymd(c['rcept_no'][:8]), 'k': '유증', 'a': a or None, 'p': None, 'h': c.get('ic_mthn') or '', 'r': c['rcept_no']})
+        if u['code'] in ipo_by:
+            ip = ipo_by[u['code']]
+            raises.append({'d': ip['listed'], 'k': 'IPO', 'a': None, 'p': ip['price'], 'h': '공모', 'r': ip.get('r', '')})
+        raises = sorted([r for r in raises if r['d']], key=lambda r: r['d'], reverse=True)
+        pend = f'{y}-{PEND[rc]}'
+        post = sum((r['a'] or 0) for r in raises if r['d'] > pend and r['k'] in ('CB', 'BW', '유증')) / 1e8
+        mh = f.get('mh', [])
+        tot = [num(r.get('trmend_posesn_stock_qota_rt')) for r in mh if r.get('nm') == '계' and str(r.get('stock_knd', '')).startswith('보통')]
+        maj = tot[0] if tot else (sum(num(r.get('trmend_posesn_stock_qota_rt')) or 0 for r in mh if str(r.get('stock_knd', '')).startswith('보통')) or None)
+        # CB 시리즈
+        ser = {}
+        for c in f.get('cb', []):
+            k = 'CB' + str(c.get('bd_tm', '')).strip()
+            ser[k] = {'kind': 'CB', 'no': f"{str(c.get('bd_tm', '')).strip()}회", 'amt': num(c.get('bd_fta')), 'p0': num(c.get('cv_prc')), 'cp': num(c.get('cv_prc')),
+                      'floor': num(c.get('act_mktprcfl_cvprc_lwtrsprc')), 'pct': None, 'start': ymd(c.get('cvrqpd_bgd')), 'mat': ymd(c.get('bd_mtd')),
+                      'sh': num(c.get('cvisstk_cnt')), 'date': ymd(c.get('bddd')), 'r': c['rcept_no'], 'src': '발행'}
+        for c in f.get('bw', []):
+            k = 'BW' + str(c.get('bd_tm', '')).strip()
+            ser[k] = {'kind': 'BW', 'no': f"{str(c.get('bd_tm', '')).strip()}회", 'amt': num(c.get('bd_fta')), 'p0': num(c.get('ex_prc')), 'cp': num(c.get('ex_prc')),
+                      'floor': None, 'pct': None, 'start': ymd(c.get('expd_bgd')), 'mat': ymd(c.get('bd_mtd')), 'sh': None,
+                      'date': ymd(c.get('bddd')), 'r': c['rcept_no'], 'src': '발행'}
+        for fx in f.get('fix', []):
+            for z in parse_fix(fx):
+                s = ser.get(z['key']) or {'kind': z['kind'], 'no': z['no'], 'amt': None, 'p0': None, 'start': None, 'mat': None}
+                s.update(cp=z['after'], date=z['date'], r=z['r'], src='조정 ' + z['date'][2:7].replace('-', '.'))
+                if z.get('amt'):
+                    s['amt'] = z['amt']
+                if z.get('sh_after'):
+                    s['sh'] = z['sh_after']
+                if z.get('floor'):
+                    s['floor'] = z['floor']
+                if z.get('pct'):
+                    s['pct'] = z['pct']
+                ser[z['key']] = s
+        S = []
+        for s in ser.values():
+            if not s.get('cp') or (s.get('mat') and s['mat'] <= T.isoformat()):
+                continue
+            if s.get('floor') and not s.get('pct') and s.get('p0'):
+                s['pct'] = round(s['floor'] / s['p0'] * 100)
+            S.append(s)
+        ref = None
+        if S:
+            w = [(s.get('amt') or 0) for s in S]
+            ref = sum(s['cp'] * (a or 1) for s, a in zip(S, w)) / sum((a or 1) for a in w)
+        ratio = px / ref if (px and ref) else None
+        refi = 0
+        if cbc > 0:
+            refi = 0 if (ratio is not None and ratio >= 1) else cbc
+        liq = cash / 1e8 + post
+        run = liq / (burn / 12) if burn > 0 else None
+        runcb = max((liq - refi) / (burn / 12), 0) if burn > 0 else None
+        op = max(burn - liq, 0)
+        tags = []
+        if run is not None and run < 12:
+            tags.append('현금 부족')
+        if refi > 0:
+            tags.append('CB 차환 수요')
+        elif cbc > 0:
+            tags.append('CB 전환 예상')
+        if len([x for x in lbs if x is not None and x > 50]) >= 2:
+            tags.append('관리종목 위험')
+        last_raise = raises[0]['d'] if raises else None
+        if burn > 0 and (not last_raise or last_raise < (T - timedelta(days=365)).isoformat()):
+            tags.append('조달 공백')
+        if burn > 0 and maj is not None and maj < 15:
+            tags.append('최대주주 지분 낮음')
+        mc = sc.get('mc')
+        rows.append({'n': u['name'], 'c': u['code'], 'i': u['sec'], 'mc': round(mc / 1e8) if mc else None, 'px': px,
+                     'period': f'{y}.{PEND[rc][:2]}', 'cash': round(cash / 1e8), 'post': round(post), 'ext': round(ext / 1e8), 'li': litems,
+                     'burn': round(burn), 'burnA': round(burnA), 'basis': basis,
+                     'run': round(run, 1) if run is not None else None, 'runcb': round(runcb, 1) if runcb is not None else None,
+                     'cbc': round(cbc), 'cbn': round(cbn), 'refi': round(refi), 'ratio': round(ratio * 100) if ratio else None,
+                     'op': round(op), 'short': round(op + refi), 'tags': tags, 'rev': round(rev / 1e8) if rev is not None else None,
+                     'lb': lbs, 'last': last_raise, 'maj': maj,
+                     'rs': [{'d': r['d'], 'k': r['k'], 'a': round(r['a'] / 1e8) if r['a'] else None, 'p': r['p'], 'h': r['h'], 'u': dart_url(r['r']) if r['r'] else ''} for r in raises[:12]]})
+        # 오버행 행: 최근 3년 발행 또는 18개월 내 조정 공시가 있는 시리즈
+        k5 = KDR.get(u['name'], 1)
+        for s in S:
+            if (s.get('date') or '') < (T - timedelta(days=365)).isoformat():
+                continue  # 1년 넘게 발행·조정 공시가 없으면 전환·상환 완료 가능성이 높아 제외
+            if s['kind'] in ('CPS', 'RCPS') and any(m['co'] == u['name'] for m in OVM['rows']):
+                continue  # 수동 확인한 우선주 행 사용
+            fx = OVM['fix'].get(f"{u['name']}|{s['kind']}|{s['no']}", {})
+            s.update(fx)
+            if s.get('floor') and s['floor'] > s['cp'] * 1.001:
+                s['floor'] = None; s['pct'] = None
+            if s.get('pct') and not 60 <= s['pct'] <= 100:
+                s['pct'] = None
+            cp_eq = s['cp'] / k5
+            shs = s.get('sh') or ((s['amt'] / s['cp']) if s.get('amt') else None)
+            dil = round(shs * k5 / sh_out * 100, 2) if (shs and sh_out) else None
+            atf = bool(s.get('floor') and s['cp'] <= s['floor'] * 1.001)
+            ovh.append({'co': u['name'], 'code': u['code'], 'kind': s['kind'], 'no': s['no'], 'amt': round(s['amt'] / 1e8, 1) if s.get('amt') else None,
+                        'cp': s['cp'], 'floor': s.get('floor'), 'fpct': s.get('pct'), 'atfloor': atf,
+                        'gap': round((px / cp_eq - 1) * 100, 1) if px else None, 'dil': dil, 'start': s.get('start') if s.get('start') and s['start'] > T.isoformat() else '',
+                        'date': s['date'], 'url': dart_url(s['r']), 'note': '; '.join(x for x in [('KDR 기준 환산(보통주 1주=KDR 5주)' if k5 > 1 else ''), ('' if s.get('src', '').startswith('조정') else '발행액 기준(이후 전환·상환 미반영)')] if x)})
+        for m in OVM['rows']:
+            if m['co'] != u['name']:
+                continue
+            shs = m['amt'] * 1e8 / m['cp']
+            ovh.append({**m, 'code': u['code'], 'atfloor': bool(m.get('floor') and m['cp'] <= m['floor'] * 1.001),
+                        'gap': round((px / m['cp'] - 1) * 100, 1) if px else None, 'dil': round(shs / sh_out * 100, 2) if sh_out else None, 'pref': True})
+    save(p(SITE, 'fund.json'), {'n': len(rows), 'rows': rows})
+    save(p(SITE, 'cb.json'), ovh)
+    log('fund', len(rows), 'overhang rows', len(ovh))
+
+
+# ================================================================ IPO
+def build_ipo(summ):
+    by_code = {c['c']: c for c in summ}
+    out = []
+    cut = (T - timedelta(days=365 * 3)).isoformat()
+    raw = dict(IPO_RAW)
+    for nm, ov in IPO_OV.items():
+        if ov.get('manual') and not (raw.get(ov['code']) or {}).get('price'):
+            raw[ov['code']] = {'name': nm, 'price': ov['price'], 'uw': ov.get('uw', ''), 'filed': ov['listed']}
+    for code, x in raw.items():
+        u = next((u for u in U if u['code'] == code), None)
+        s = PR.get(tick(u)) if u else None
+        if not s or not x.get('price'):
+            continue
+        ov = IPO_OV.get(x['name'], {})
+        after = ov.get('listed_after', x['filed'])
+        i = next((k for k, d in enumerate(s['d']) if d >= after), None)
+        if i is None:
+            continue
+        listed = ov.get('listed', s['d'][i])
+        if listed < cut:
+            continue
+        y1d = (date.fromisoformat(listed) + timedelta(days=365)).isoformat()
+        j = next((k for k, d in enumerate(s['d']) if d >= y1d), None)
+        out.append({'name': x['name'], 'code': code, 'sec': u['sec'], 'price': ov.get('price', x['price']), 'uw': x.get('uw', ''), 'listed': listed,
+                    'last': s['c'][-1], 'mcap': (by_code.get(code) or {}).get('mc'), 'y1': s['c'][j] if j is not None else None, 'r': x.get('r', '')})
+    out.sort(key=lambda x: x['listed'], reverse=True)
+    save(p(SITE, 'ipo.json'), out)
+    log('ipo', len(out))
+
+
+# ================================================================ 딜
+LIC = re.compile(r'기술이전|기술수출|라이선스|라이센스|License|기술도입|공동개발|기술실시')
+LIC_X = re.compile(r'마일스톤|기술료|수령|해지|반환|종료|자회사의 주요경영사항|주식양수도|주주간계약|정정')
+
+
+def build_deals():
+    manual = load(p(CFG, 'deals_manual.json'), [])
+    seen = {(d['co'], d['date'][:7]) for d in manual}
+    auto = []
+    cut = '2026-12-06'  # 수동 목록 이후 신규 공시만 자동 추가
+    for u in U:
+        for x in DISC.get(u['corp'], []):
+            if x['d'] >= cut and LIC.search(x['t']) and not LIC_X.search(x['t']) and (u['name'], x['d'][:7]) not in seen:
+                dr = '도입' if re.search(r'도입|인\s*계약|Licensein|라이선스 인', x['t']) else '수출'
+                asset = re.sub(r'^.*?\(|\)\s*$', '', x['t'])
+                auto.append({'date': x['d'], 'co': u['name'], 'dir': dr, 'partner': '공시 원문 확인', 'asset': asset[:80], 'eok': None,
+                             'total': '공시 원문', 'up': '', 'url': dart_url(x['r']), 'src': '공시', 'lst': '상장'})
+    allx = sorted(manual + auto, key=lambda d: d['date'])
+    save(p(SITE, 'deals.json'), allx)
+    log('deals', len(allx), 'auto', len(auto))
+
+
+if __name__ == '__main__':
+    asof = build_prices()
+    summ = load(p(SITE, 'summary.json'))['companies']
+    build_feeds()
+    build_ipo(summ)
+    build_fund(asof, summ)
+    build_deals()
+    for f in ('events.json', 'an.json'):
+        shutil.copy(p(CFG, f), p(SITE, f))
+    save(p(SITE, 'universe.json'), [{'n': u['name'], 'c': u['code'], 'm': u['mkt'], 's': u['sec'], 'w': bool(u.get('watch'))} for u in U])
+    log('build done')

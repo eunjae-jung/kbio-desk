@@ -1,0 +1,239 @@
+"""데이터 수집. 사용법: python scripts/collect.py [prices|disclosures|news|fin|ipo|all] [--full]
+
+- prices      : 326개사 + 지수 5년 주가 (매일)
+- disclosures : DART 공시. --full 이면 종목별 3년 백필, 아니면 최근 10일 증분 (매일)
+- news        : 관심 종목(universe.json 의 watch) Google 뉴스 30일 (매일)
+- fin         : 최근 분기 재무, CB·BW·유증 결정, 최대주주, 전환가 조정 공시 (주 1회 + 분기보고서 시즌)
+- ipo         : 최근 3년 상장사 공모가·주관사 (주 1회)
+"""
+import re
+import sys
+import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+
+from common import (RAW, api, dart_list, doctext, load, log, num, p, save,
+                    save_doc_cache, today, universe, ymd)
+
+U = universe()
+
+
+def tick(u):
+    return u['code'] + ('.KS' if u['mkt'] == '코스피' else '.KQ')
+
+
+# ------------------------------------------------------------------ prices
+def prices():
+    import yfinance as yf
+    tickers = [tick(u) for u in U] + ['^KQ11', '^KS11']
+    log('prices', len(tickers))
+    df = yf.download(tickers, period='5y', auto_adjust=True, progress=False, threads=True, group_by='column')['Close']
+    out = {}
+    for t in tickers:
+        if t not in df:
+            continue
+        s = df[t].dropna()
+        if len(s):
+            out[t] = {'d': [x.strftime('%Y-%m-%d') for x in s.index], 'c': [round(float(v), 2) for v in s.values]}
+    save(p(RAW, 'prices.json'), out)
+    # 발행주식수: 주 1회 (월요일) 또는 없을 때
+    sh = load(p(RAW, 'shares.json'), {})
+    if today().weekday() == 0 or len(sh) < len(U) * 0.9:
+        def f(u):
+            try:
+                return u['code'], float(yf.Ticker(tick(u)).fast_info['shares'])
+            except Exception:
+                return u['code'], sh.get(u['code'])
+        with ThreadPoolExecutor(8) as ex:
+            sh = {k: v for k, v in ex.map(f, U) if v}
+        save(p(RAW, 'shares.json'), sh)
+    log('prices done', len(out), 'shares', len(sh))
+
+
+# ------------------------------------------------------------------ disclosures
+def _slim(x):
+    return {'t': x['report_nm'].strip(), 'd': ymd(x['rcept_dt']), 'r': x['rcept_no'], 'f': x.get('flr_nm', '')}
+
+
+def disclosures(full=False):
+    store = load(p(RAW, 'disc.json'), {})
+    t = today()
+    if full or not store:
+        bgn = (t - timedelta(days=365 * 3 + 7)).strftime('%Y%m%d')
+        log('disclosures full backfill from', bgn)
+
+        def f(u):
+            return u['corp'], [_slim(x) for x in dart_list(u['corp'], bgn, t.strftime('%Y%m%d'))]
+        with ThreadPoolExecutor(4) as ex:
+            for corp, xs in ex.map(f, U):
+                store[corp] = xs
+    else:
+        bgn = (t - timedelta(days=10)).strftime('%Y%m%d')
+        corps = {u['corp'] for u in U}
+        new = 0
+        for cls in ('Y', 'K'):
+            for x in dart_list(None, bgn, t.strftime('%Y%m%d'), corp_cls=cls):
+                if x['corp_code'] in corps:
+                    lst = store.setdefault(x['corp_code'], [])
+                    if not any(y['r'] == x['rcept_no'] for y in lst):
+                        lst.append(_slim(x))
+                        new += 1
+        log('disclosures incremental new', new)
+    cut = (t - timedelta(days=365 * 3 + 7)).isoformat()
+    for k in store:
+        store[k] = sorted([x for x in store[k] if x['d'] and x['d'] >= cut], key=lambda x: x['d'], reverse=True)
+    save(p(RAW, 'disc.json'), store)
+
+
+# ------------------------------------------------------------------ news
+def news():
+    import urllib.parse
+    import subprocess
+    store = load(p(RAW, 'news.json'), {})
+    cut = (today() - timedelta(days=45)).isoformat()
+
+    def f(u):
+        q = urllib.parse.quote(f'"{u["name"]}"')
+        txt = subprocess.run(['curl', '-s', '-m', '20',
+                              f'https://news.google.com/rss/search?q={q}+when:30d&hl=ko&gl=KR&ceid=KR:ko'],
+                             capture_output=True, text=True).stdout
+        items = []
+        try:
+            for it in ET.fromstring(txt).iter('item'):
+                title = it.findtext('title') or ''
+                src = it.findtext('source') or ''
+                if src and title.endswith(' - ' + src):
+                    title = title[:-len(src) - 3]
+                d = datetime.strptime(it.findtext('pubDate'), '%a, %d %b %Y %H:%M:%S %Z')
+                items.append({'t': title, 's': src, 'd': d.strftime('%Y-%m-%d'), 'u': it.findtext('link')})
+        except Exception:
+            pass
+        return u['code'], items
+    W = [u for u in U if u.get('watch')]
+    with ThreadPoolExecutor(4) as ex:
+        for code, items in ex.map(f, W):
+            old = {x['t']: x for x in store.get(code, [])}
+            for x in items:
+                old.setdefault(x['t'], x)
+            store[code] = sorted([x for x in old.values() if x['d'] >= cut], key=lambda x: x['d'], reverse=True)[:40]
+    save(p(RAW, 'news.json'), store)
+    log('news done', len(W))
+
+
+# ------------------------------------------------------------------ fin (재무·자금조달·CB)
+def _periods(t):
+    """최신 보고서 후보 (연도, 보고서코드) 순서대로."""
+    y = t.year
+    return [(y, '11014'), (y, '11012'), (y, '11013'), (y - 1, '11011'), (y - 1, '11014')]
+
+
+def _fs(corp, y, rc, prefer='CFS'):
+    for fs in (prefer, 'OFS' if prefer == 'CFS' else 'CFS'):
+        j = api('fnlttSinglAcntAll', corp_code=corp, bsns_year=str(y), reprt_code=rc, fs_div=fs)
+        if j.get('status') == '000':
+            return fs, [{k: x.get(k) for k in ('sj_div', 'account_id', 'account_nm', 'thstrm_amount', 'thstrm_add_amount')}
+                        for x in j['list'] if x.get('sj_div') in ('BS', 'IS', 'CIS', 'CF')]
+    return None, None
+
+
+REFIX = re.compile(r'(전환가액|행사가액|교환가액).*조정|전환주식의전환가액조정')
+
+
+def fin_one(u):
+    corp = u['corp']
+    t = today()
+    d = {'corp': corp, 'name': u['name']}
+    for y, rc in _periods(t):
+        fs, rows = _fs(corp, y, rc)
+        if rows:
+            d.update(fs=fs, period=[y, rc], cur=rows)
+            break
+    if 'period' in d:
+        y, rc = d['period']
+        fy = y if rc == '11011' else y - 1
+        for yy in (fy, fy - 1):
+            _, rows = _fs(corp, yy, '11011', d['fs'])
+            if rows:
+                d[f'fy{yy}'] = rows
+        if rc != '11011':
+            _, rows = _fs(corp, y - 1, rc, d['fs'])
+            if rows:
+                d['prev_same'] = rows
+    bgn = (t - timedelta(days=365 * 3 + 7)).strftime('%Y%m%d')
+    end = t.strftime('%Y%m%d')
+    for ep, key in (('cvbdIsDecsn', 'cb'), ('bdwtIsDecsn', 'bw'), ('piicDecsn', 'ri')):
+        d[key] = api(ep, corp_code=corp, bgn_de=bgn, end_de=end).get('list', []) or []
+    if 'period' in d:
+        y, rc = d['period']
+        d['mh'] = api('hyslrSttus', corp_code=corp, bsns_year=str(y), reprt_code=rc).get('list', []) or []
+    # 전환가·행사가 조정 공시 (최근 18개월) 파싱
+    disc = load(p(RAW, 'disc.json'), {}).get(corp, [])
+    cut = (t - timedelta(days=550)).isoformat()
+    fixes = []
+    for x in sorted([x for x in disc if x['d'] >= cut and REFIX.search(x['t'])], key=lambda x: x['d']):
+        txt = doctext(x['r'], 1)
+        fixes.append({'d': x['d'], 'r': x['r'], 't': x['t'], 'txt': txt[:6000]})
+    d['fix'] = fixes
+    return corp, d
+
+
+def fin():
+    log('fin', len(U))
+    store = {}
+    with ThreadPoolExecutor(4) as ex:
+        for k, (corp, d) in enumerate(ex.map(fin_one, U), 1):
+            store[corp] = d
+            if k % 50 == 0:
+                log('fin', k, '/', len(U))
+    save(p(RAW, 'fin.json'), store)
+    save_doc_cache()
+    log('fin done', sum(1 for v in store.values() if 'period' in v))
+
+
+# ------------------------------------------------------------------ ipo
+def ipo():
+    """유니버스 종목 중 최근 3년 내 '증권발행실적보고서'(기업공개) 공시가 있는 회사."""
+    disc = load(p(RAW, 'disc.json'), {})
+    out = load(p(RAW, 'ipo.json'), {})
+    for u in U:
+        xs = [x for x in disc.get(u['corp'], []) if '증권발행실적보고서' in x['t']]
+        for x in sorted(xs, key=lambda x: x['d']):
+            if u['code'] in out and out[u['code']].get('r') == x['r']:
+                break
+            txt = doctext(x['r'], 3)
+            if '기업공개' not in txt[:4000]:
+                continue
+            i = txt.find('인수기관별 인수금액')
+            seg = txt[i:i + 1500].split('3. 청약')[0] if i >= 0 else ''
+            m = re.search(r'계\s+([\d,]{4,})\s+([\d,]{6,})', seg)
+            price = None
+            if m:
+                q, a = num(m.group(1)), num(m.group(2))
+                if q and a:
+                    price = round(a / q / 10) * 10
+            uw = []
+            for nm, role in re.findall(r'([가-힣A-Za-z&()㈜]+?(?:증권|투자증권|금융투자)\s*(?:\(주\)|㈜|주식회사)?)\s+[\d,]+\s+[\d,]+\s+[\d.]+\s*((?:공동)?\s*대표\s*주관(?:회사|사)?|공동\s*주관(?:회사|사)?|인수(?:회사|단)?|-)?', seg):
+                nm = re.sub(r'\(주\)|㈜|주식회사', '', nm).strip()
+                nm = {'케이비증권': 'KB증권', '엔에이치투자증권': 'NH투자증권', '아이비케이투자증권': 'IBK투자증권',
+                      '디비금융투자': 'DB금융투자', '에스케이증권': 'SK증권'}.get(nm, nm)
+                tag = '(공동)' if role and '공동' in role and '대표' not in role else ''
+                if nm and nm + tag not in uw:
+                    uw.append(nm + tag)
+            out[u['code']] = {'name': u['name'], 'code': u['code'], 'r': x['r'], 'filed': x['d'], 'price': price, 'uw': ', '.join(uw)}
+            break
+    save(p(RAW, 'ipo.json'), out)
+    save_doc_cache()
+    log('ipo done', len(out))
+
+
+if __name__ == '__main__':
+    args = sys.argv[1:] or ['all']
+    full = '--full' in args
+    jobs = [a for a in args if not a.startswith('--')]
+    if 'all' in jobs:
+        jobs = ['prices', 'disclosures', 'news', 'fin', 'ipo']
+    for j in jobs:
+        if j == 'disclosures':
+            disclosures(full)
+        else:
+            globals()[j]()

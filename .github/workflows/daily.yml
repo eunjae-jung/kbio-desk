@@ -1,0 +1,65 @@
+name: daily-update
+
+on:
+  schedule:
+    - cron: '17 21 * * 0-4'   # 평일 06:17 KST (UTC 21:17, 일~목)
+  workflow_dispatch:
+    inputs:
+      full:
+        description: '재무·IPO까지 전체 재수집'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      DART_API_KEY: ${{ secrets.DART_API_KEY }}
+      TZ: Asia/Seoul
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 주가
+        run: python scripts/collect.py prices
+      - name: 공시
+        run: python scripts/collect.py disclosures
+      - name: 뉴스
+        run: python scripts/collect.py news
+        continue-on-error: true
+      - name: 재무·IPO (월요일 또는 수동 전체)
+        run: |
+          if [ "$(date +%u)" = "1" ] || [ "${{ inputs.full }}" = "true" ]; then
+            python scripts/collect.py fin
+            python scripts/collect.py ipo
+          else
+            echo "평일: 재무·IPO 건너뜀"
+          fi
+      - name: 화면용 파일 생성
+        run: python scripts/build.py
+      - name: 데이터 커밋
+        run: |
+          git config user.name "kbio-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data site/data
+          git diff --cached --quiet || git commit -m "data $(date +%F)"
+          git push
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
