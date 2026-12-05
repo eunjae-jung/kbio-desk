@@ -79,8 +79,11 @@ def api(ep, **params):
             if j.get('status') == '020':  # 요청 제한 초과
                 time.sleep(5)
                 continue
+            if j.get('status') not in ('000', '013'):
+                log('DART 오류', ep, j.get('status'), j.get('message'))
             return j
-        except Exception:
+        except Exception as e:
+            log('DART 접속 실패', ep, type(e).__name__, str(e)[:120])
             time.sleep(2 + i * 2)
     return {}
 
