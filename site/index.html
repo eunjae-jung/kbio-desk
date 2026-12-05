@@ -91,7 +91,8 @@ tr.pick{cursor:pointer}tr.pick:hover td{background:color-mix(in srgb,var(--acc) 
 .scroll{overflow-x:auto}
 .sm{font-size:12px;color:var(--mute)}
 .badge{font-size:12px;padding:1px 7px;border-radius:6px;border:1px solid var(--line);white-space:nowrap}
-@media(max-width:600px){table{font-size:13px}th,td{padding:9px 4px}.hide-s{display:none}}
+.show-s{display:none}
+@media(max-width:600px){table{font-size:13px}th,td{padding:9px 4px}.hide-s{display:none}.show-s{display:inline}}
 </style>
 <main class="wrap">
 <section id="price">
@@ -450,7 +451,7 @@ function rIpo(){
   $('iuw').innerHTML='<tr><th>주관사(첫 번째)</th><th>건수</th><th>평균</th><th>공모가 상회</th></tr>'+Object.entries(g).sort((a,b)=>b[1].length-a[1].length).map(([k,xs])=>{const t=stat(xs);return `<tr><td>${esc(k)}</td><td>${t.n}</td><td class="${cls(t.avg)}">${pct(t.avg)}</td><td>${t.up}/${t.n}</td></tr>`}).join('');
   seg($('isort'),[['listed','상장일순'],['ret','공모가 대비 높은 순'],['retl','낮은 순']],isort,v=>{isort=v;rIpo()});
   const rr=i=>i.last/i.price-1;const xs=base.slice().sort(isort==='listed'?(a,b)=>b.listed.localeCompare(a.listed):isort==='ret'?(a,b)=>rr(b)-rr(a):(a,b)=>rr(a)-rr(b));
-  $('itab').innerHTML='<tr><th>종목</th><th class="l">주관사</th><th>상장일</th><th>공모가</th><th>현재가</th><th>공모가 대비</th><th class="hide-s">시총</th></tr>'+xs.map(i=>{const r=(i.last/i.price-1)*100;const u=addM(i.listed,12);return `<tr><td>${esc(i.name)}<div class="sm">${esc(i.sec)}</div></td><td class="l sm" style="min-width:96px">${esc(i.uw||'–')}</td><td>${esc(i.listed.slice(2).replace(/-/g,'.'))}</td><td>${won(i.price)}</td><td>${won(i.last)}</td><td class="${cls(r)}">${pct(r)}</td><td class="hide-s">${i.mcap?jo(i.mcap):'–'}</td></tr>`}).join('');
+  $('itab').innerHTML='<tr><th>종목</th><th class="l">주관사</th><th>상장일</th><th>공모가</th><th>현재가</th><th>공모가 대비</th><th class="hide-s">시총</th></tr>'+xs.map(i=>{const r=(i.last/i.price-1)*100;const u=addM(i.listed,12);return `<tr><td>${esc(i.name)}<div class="sm">${esc(i.sec)}<span class="show-s"> · 시총 ${i.mcap?jo(i.mcap):'–'}</span></div></td><td class="l sm" style="min-width:96px">${esc(i.uw||'–')}</td><td>${esc(i.listed.slice(2).replace(/-/g,'.'))}</td><td>${won(i.price)}</td><td>${won(i.last)}</td><td class="${cls(r)}">${pct(r)}</td><td class="hide-s">${i.mcap?jo(i.mcap):'–'}</td></tr>`}).join('');
 }
 
 /* deals */
@@ -531,7 +532,7 @@ function rFund(){
   $('ftab').innerHTML='<tr><th>종목</th><th>런웨이<div class="sm">영업자금·LTM 기준</div></th><th>CB 차환 수요</th><th>12개월 부족<div class="sm">운영+차환</div></th><th class="hide-s">시총</th></tr>'+xs.slice(0,150).map(r=>{const o=fopen.has(r.c);const tg=r.tags.map(t=>`<span class="badge" style="border-color:${TAGC[t]};color:${TAGC[t]}">${esc(t)}</span>`).join(' ');
     const cbcell=r.cbc?(r.refi?`<b>${eok(r.refi)}</b><div class="sm">${r.ratio!=null?'주가/전환가 '+r.ratio+'%':'전환가 미확인'}</div>`:`<span class="sm">–<br>${eok(r.cbc)} 전환 예상 (${r.ratio}%)</span>`):'<span class="sm">–</span>';
     const sh=r.short?`<b>${eok(r.short)}</b><div class="sm">${eok(r.op)} + ${eok(r.refi)}</div>`:'<span class="sm">부족 없음</span>';
-    return `<tr class="fr" data-c="${r.c}"><td>${starBtn(r.n)}${esc(r.n)}${p3Badges(r.c)}<div class="sm">${esc(r.i)} ${esc(r.c)} · <a href="#co" data-co="${esc(r.n)}">종목 페이지</a></div></td><td>${runTxt(r)}</td><td>${cbcell}</td><td>${sh}</td><td class="hide-s">${eok(r.mc)}</td></tr>`+(o?`<tr class="det"><td colspan="5"><div style="margin:4px 0 6px">${tg}</div>
+    return `<tr class="fr" data-c="${r.c}"><td>${starBtn(r.n)}${esc(r.n)}${p3Badges(r.c)}<div class="sm">${esc(r.i)} ${esc(r.c)}<span class="show-s"> · 시총 ${eok(r.mc)}</span> · <a href="#co" data-co="${esc(r.n)}">종목 페이지</a></div></td><td>${runTxt(r)}</td><td>${cbcell}</td><td>${sh}</td><td class="hide-s">${eok(r.mc)}</td></tr>`+(o?`<tr class="det"><td colspan="5"><div style="margin:4px 0 6px">${tg}</div>
     <div class="kv"><span>분기말 현금성 <b>${eok(r.cash)}</b></span>${r.post?`<span>+ 이후 조달 <b>${eok(r.post)}</b></span>`:''}<span>연 소진(${esc(r.basis||'–')}) <b>${r.burn?eok(r.burn):'흑자'}</b></span><span class="sm">참고: 26년 3분기 연환산 ${r.burnA?eok(r.burnA):'흑자'}</span><span>1년 내 상환 CB(장부) <b>${eok(r.cbc)}</b></span><span>비유동 CB <b>${eok(r.cbn)}</b></span></div>
     <div class="sm" style="margin-bottom:6px">런웨이 = 현금 ${eok(r.cash+r.post)} ÷ 월 소진 ${eok(r.burn/12)}${r.run>=60?' (60개월 이상은 5년+로 표시)':''} · 운영자금 부족 = 연 소진 − 현금 = ${eok(r.op)} · 차환 수요 = 주가가 전환가 아래일 때 1년 내 상환 CB 전액</div>
     ${(()=>{const cs=D.cb.filter(x=>x.code===r.c);return cs.length?`<div class="sm">CB·BW·전환우선주 (현재가 ${won(r.px)}원)</div><table style="margin-top:4px"><tr><th>종류</th><th>잔액</th><th>전환가<div class="sm">(하한·비율)</div></th><th>현재가 대비</th><th>희석률</th></tr>${cs.map(x=>`<tr><td>${esc(x.kind)} ${esc(x.no)}</td><td>${x.amt?jo(x.amt*1e8):'–'}</td><td>${won(x.cp)}<div class="sm">(${x.floor?(x.atfloor?'하한 도달':won(x.floor)):'–'}${x.fpct?' · '+x.fpct+'%':''})</div></td><td class="${cls(x.gap)}">${pct(x.gap)}</td><td>${x.dil!=null?x.dil.toFixed(2)+'%':'–'}</td></tr>`).join('')}</table>`:''})()}
