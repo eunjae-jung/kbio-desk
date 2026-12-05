@@ -1,5 +1,5 @@
 {
- "_doc": "임상 3상 펀드 필터. cat: p3_soon=2상 완료 후 3상 진입 예정, p3=3상(2/3상 포함) 진행, cond=조건부허가 임상·신청, global=국내 허가 후 글로벌 허가 임상. rights: own=전 세계 또는 해당 지역 개발권 보유, domestic=국내 권리만, ?=확인 필요. status ok만 필터에 표시, review는 검토 필요 목록. kw=공시 매칭용 정규식. excluded에 넣은 회사는 자동 후보에서 제외.",
+ "_doc": "임상 3상 펀드 필터. cat: p2_done=2상 완료(유효성 확인, 개발권리 보유), p3_soon=2상 완료 후 3상 진입 예정, p3=3상(2/3상 포함) 진행, cond=조건부허가 임상·신청, global=국내 허가 후 글로벌 허가 임상. rights: own=전 세계 또는 해당 지역 개발권 보유, domestic=국내 권리만, ?=확인 필요. status ok만 필터에 표시, review는 검토 필요 목록. kw=공시 매칭용 정규식. excluded에 넣은 회사는 자동 후보에서 제외.",
  "items": [
   {
    "co": "메지온",
@@ -204,12 +204,12 @@
    "kw": "카티라이프",
    "dz": "무릎 연골 결손",
    "cat": [
-    "global"
+    "p2_done"
    ],
    "region": "미국",
    "rights": "own",
-   "note": "국내 3상 완료, 미국 2상 최종결과(2025-05). 미국 3상 계획 확인 필요",
-   "status": "review"
+   "note": "국내 허가 품목, 미국 2상 최종결과보고서 수령(2025-05). 미국 3상 계획은 미공시",
+   "status": "ok"
   },
   {
    "co": "비보존 제약",
@@ -282,7 +282,7 @@
    "kw": "APX-115|Isuzinaxib",
    "dz": "조영제 유발 급성 신장손상",
    "cat": [
-    "p3_soon"
+    "p2_done"
    ],
    "region": "미국·한국",
    "rights": "own",
@@ -295,12 +295,25 @@
    "kw": "HY209",
    "dz": "아토피 피부염",
    "cat": [
-    "p3_soon"
+    "p2_done"
    ],
    "region": "미국·한국",
    "rights": "own",
    "note": "2상 CSR(2026-09). 후속 임상 재설계 예정",
    "status": "review"
+  },
+  {
+   "co": "안트로젠",
+   "asset": "ALLO-ASC-SHEET",
+   "kw": "ALLO-ASC|족부",
+   "dz": "당뇨병성 족부궤양",
+   "cat": [
+    "p2_done"
+   ],
+   "region": "미국",
+   "rights": "own",
+   "note": "미국 2상 톱라인 수령(2025-01). 3상 계획은 미공시",
+   "status": "ok"
   }
  ],
  "excluded": [
