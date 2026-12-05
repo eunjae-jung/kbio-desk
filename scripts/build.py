@@ -407,6 +407,35 @@ def build_deals():
     log('deals', len(allx), 'auto', len(auto))
 
 
+# ================================================================ 임상 3상 펀드 후보
+def build_phase3():
+    cfg = load(p(CFG, 'phase3.json'), {'items': [], 'excluded': []})
+    clin = load(p(RAW, 'clin.json'), {})
+    by_name = {u['name']: u for u in U}
+    items = []
+    for it in cfg['items']:
+        u = by_name.get(it['co'])
+        if not u:
+            continue
+        evs = [e for e in clin.get(u['code'], []) if re.search(it['kw'], e['subj'] + e['t'], re.I) and not e['t'].startswith('[기재정정]')]
+        items.append({k: v for k, v in it.items() if k != 'kw'} | {'code': u['code'],
+                     'ev': [{'d': e['d'], 's': (e['subj'] or e['t'])[:90], 'u': dart_url(e['r'])} for e in evs[:4]]})
+    known = {i['co'] for i in cfg['items']} | {e['co'] for e in cfg['excluded']}
+    cut = (T - timedelta(days=730)).isoformat()
+    auto = []
+    for u in U:
+        if u['name'] in known:
+            continue
+        hits = [e for e in clin.get(u['code'], []) if e['d'] >= cut and not e['t'].startswith('[기재정정]') and (
+            (e['phase'] in ('3', '2/3') and e['kind'] in ('ind', 'change', 'result')) or e['kind'] == 'cond' or
+            (e['phase'] in ('2',) and e['kind'] == 'result' and e.get('outcome') == 'success'))]
+        if hits:
+            e = hits[0]
+            auto.append({'co': u['name'], 'code': u['code'], 'why': f"P{e['phase'] or '?'} {e['kind']}", 'd': e['d'], 's': (e['subj'] or e['t'])[:90], 'u': dart_url(e['r'])})
+    save(p(SITE, 'phase3.json'), {'items': items, 'auto': auto})
+    log('phase3 ok', sum(i['status'] == 'ok' for i in items), 'review', sum(i['status'] != 'ok' for i in items), 'auto', len(auto))
+
+
 if __name__ == '__main__':
     asof = build_prices()
     summ = load(p(SITE, 'summary.json'))['companies']
@@ -414,6 +443,7 @@ if __name__ == '__main__':
     build_ipo(summ)
     build_fund(asof, summ)
     build_deals()
+    build_phase3()
     for f in ('events.json', 'an.json'):
         shutil.copy(p(CFG, f), p(SITE, f))
     save(p(SITE, 'universe.json'), [{'n': u['name'], 'c': u['code'], 'm': u['mkt'], 's': u['sec'], 'w': bool(u.get('watch'))} for u in U])

@@ -40,6 +40,9 @@ jobs:
         run: python scripts/collect.py prices
       - name: 공시
         run: python scripts/collect.py disclosures
+      - name: 임상·허가 공시
+        run: python scripts/clinical.py
+        continue-on-error: true
       - name: 뉴스
         run: python scripts/collect.py news
         continue-on-error: true
