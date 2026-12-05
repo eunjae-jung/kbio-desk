@@ -23,6 +23,9 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     env:
       DART_API_KEY: ${{ secrets.DART_API_KEY }}
       TZ: Asia/Seoul
