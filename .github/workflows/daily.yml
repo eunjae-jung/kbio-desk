@@ -51,6 +51,7 @@ jobs:
           if [ "$(date +%u)" = "1" ] || [ "${{ inputs.full }}" = "true" ]; then
             python scripts/collect.py fin
             python scripts/collect.py ipo
+            python scripts/pipeline.py
           else
             echo "평일: 재무·IPO 건너뜀"
           fi

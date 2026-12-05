@@ -432,6 +432,21 @@ def build_phase3():
         if hits:
             e = hits[0]
             auto.append({'co': u['name'], 'code': u['code'], 'why': f"P{e['phase'] or '?'} {e['kind']}", 'd': e['d'], 's': (e['subj'] or e['t'])[:90], 'u': dart_url(e['r'])})
+    # 정기보고서 파이프라인 표에서 잡힌 후보(수시공시 없는 회사 보강)
+    pipe = load(p(RAW, 'pipe.json'), {})
+    STRONG = re.compile(r'2b?a?상\s*(시험\s*)?(완료|종료)|3상\s*(준비|진입|진행|계획|개시|중|IND|승인)|2/3상|2b/3상|조건부\s*(품목)?\s*허가|피보탈')
+    seen = {a['co'] for a in auto}
+    for u in U:
+        if u['name'] in known or u['name'] in seen or re.search(r'의료기기|소프트웨어|진단', u['sec']):
+            continue
+        v = pipe.get(u['code']) or {}
+        hs = [h for h in v.get('hits', []) if STRONG.search(h)]
+        if hs:
+            auto.append({'co': u['name'], 'code': u['code'], 'why': '정기보고서', 'd': v['d'], 's': re.sub(r'\s+', ' ', hs[0])[-140:], 'u': dart_url(v['r'])})
+    for it in items:  # 정기보고서 근거 링크 추가
+        v = pipe.get(it['code'])
+        if v and not it['ev']:
+            it['ev'] = [{'d': v['d'], 's': v['rep'] + ' 연구개발 현황', 'u': dart_url(v['r'])}]
     save(p(SITE, 'phase3.json'), {'items': items, 'auto': auto})
     log('phase3 ok', sum(i['status'] == 'ok' for i in items), 'review', sum(i['status'] != 'ok' for i in items), 'auto', len(auto))
 
