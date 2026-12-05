@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
-from common import (RAW, api, dart_list, doctext, load, log, num, p, save,
+from common import (CFG, RAW, api, dart_list, doctext, load, log, num, p, save,
                     save_doc_cache, today, universe, ymd)
 
 U = universe()
@@ -55,6 +55,15 @@ def _slim(x):
     return {'t': x['report_nm'].strip(), 'd': ymd(x['rcept_dt']), 'r': x['rcept_no'], 'f': x.get('flr_nm', '')}
 
 
+def backfill_missing(store, t):
+    """유니버스에 새로 들어온 회사는 3년치 공시를 한 번 백필"""
+    bgn3 = (t - timedelta(days=365 * 3 + 7)).strftime('%Y%m%d')
+    for u in universe():
+        if u['corp'] not in store:
+            store[u['corp']] = [_slim(x) for x in dart_list(u['corp'], bgn3, t.strftime('%Y%m%d'))]
+            log('disclosures backfill new company', u['name'], len(store[u['corp']]))
+
+
 def disclosures(full=False):
     store = load(p(RAW, 'disc.json'), {})
     t = today()
@@ -68,21 +77,55 @@ def disclosures(full=False):
             for corp, xs in ex.map(f, U):
                 store[corp] = xs
     else:
+        backfill_missing(store, t)
         bgn = (t - timedelta(days=10)).strftime('%Y%m%d')
         corps = {u['corp'] for u in U}
+        cand = {}
         new = 0
         for cls in ('Y', 'K'):
             for x in dart_list(None, bgn, t.strftime('%Y%m%d'), corp_cls=cls):
+                if x['corp_code'] not in corps and re.match(r'(\[.*?\])?(증권신고서\(지분증권\)|투자설명서|증권발행실적보고서)', x['report_nm']):
+                    cand[x['corp_code']] = x
                 if x['corp_code'] in corps:
                     lst = store.setdefault(x['corp_code'], [])
                     if not any(y['r'] == x['rcept_no'] for y in lst):
                         lst.append(_slim(x))
                         new += 1
         log('disclosures incremental new', new)
+        add_new_listings(cand)
+        backfill_missing(store, t)
     cut = (t - timedelta(days=365 * 3 + 7)).isoformat()
     for k in store:
         store[k] = sorted([x for x in store[k] if x['d'] and x['d'] >= cut], key=lambda x: x['d'], reverse=True)
     save(p(RAW, 'disc.json'), store)
+
+
+# ------------------------------------------------------------------ 신규 상장 바이오 자동 편입
+BIO_IND = (('21', '의약품'), ('271', '의료기기'), ('701', '자연과학 연구개발'), ('2721', '측정·시험기기'))
+
+
+def add_new_listings(cand):
+    """공모 관련 공시를 낸 상장(예정) 회사 중 KSIC가 바이오·헬스케어면 config/universe.json에 추가"""
+    if not cand:
+        return
+    uni = load(p(CFG, 'universe.json'), [])
+    have = {u['corp'] for u in uni}
+    added = []
+    for cc, x in cand.items():
+        if cc in have or not x.get('stock_code') or re.search(r'스팩|기업인수목적', x['corp_name']):
+            continue
+        c = api('company', corp_code=cc)
+        ind = c.get('induty_code', '')
+        sec = next((lab for pre, lab in BIO_IND if ind.startswith(pre)), None)
+        if not sec:
+            continue
+        uni.append({'name': x['corp_name'], 'dart_name': x['corp_name'], 'code': x['stock_code'], 'corp': cc,
+                    'mkt': '코스피' if x['corp_cls'] == 'Y' else '코스닥', 'sec': sec, 'ind': ind[:3], 'watch': False,
+                    'added': today().isoformat()})
+        added.append(x['corp_name'])
+    if added:
+        save(p(CFG, 'universe.json'), uni)
+        log('신규 상장 편입', added)
 
 
 # ------------------------------------------------------------------ news
