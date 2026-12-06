@@ -53,16 +53,16 @@ jobs:
         if: github.event_name != 'push'
         run: python scripts/collect.py news
         continue-on-error: true
-      - name: 재무·IPO (월요일 또는 수동 전체)
+      - name: 재무·조달·오버행·IPO (매일 증분, 월요일·수동 전체는 전체)
         if: github.event_name != 'push'
         run: |
           if [ "$(date +%u)" = "1" ] || [ "${{ inputs.full }}" = "true" ]; then
             python scripts/collect.py fin
-            python scripts/collect.py ipo
-            python scripts/pipeline.py
           else
-            echo "평일: 재무·IPO 건너뜀"
+            python scripts/collect.py fin --inc
           fi
+          python scripts/collect.py ipo
+          python scripts/pipeline.py
       - name: 화면용 파일 생성
         run: python scripts/build.py
       - name: 데이터 커밋

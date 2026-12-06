@@ -220,17 +220,29 @@ def fin_one(u):
     return corp, d
 
 
-def fin():
-    log('fin', len(U))
-    store = {}
+FUND_EV = re.compile(r'분기보고서|반기보고서|사업보고서|유상증자|전환사채|신주인수권|교환사채|전환가액|행사가액|교환가액|주요사항보고서|증권신고서|증권발행실적|감자|자기주식|최대주주')
+
+
+def fin(incremental=False):
+    """재무·조달. incremental이면 지난 실행 뒤 재무·조달 관련 공시가 뜬 회사만 다시 받는다."""
+    store = load(p(RAW, 'fin.json'), {}) if incremental else {}
+    since = store.get('_asof', '0000-00-00')
+    if incremental:
+        disc = load(p(RAW, 'disc.json'), {})
+        todo = [u for u in U if u['corp'] not in store or
+                any(x['d'] >= since and FUND_EV.search(x['t']) for x in disc.get(u['corp'], []))]
+    else:
+        todo = list(U)
+    log('fin', '증분' if incremental else '전체', len(todo), '/', len(U), 'since', since)
     with ThreadPoolExecutor(4) as ex:
-        for k, (corp, d) in enumerate(ex.map(fin_one, U), 1):
+        for k, (corp, d) in enumerate(ex.map(fin_one, todo), 1):
             store[corp] = d
             if k % 50 == 0:
-                log('fin', k, '/', len(U))
+                log('fin', k, '/', len(todo))
+    store['_asof'] = today().isoformat()
     save(p(RAW, 'fin.json'), store)
     save_doc_cache()
-    log('fin done', sum(1 for v in store.values() if 'period' in v))
+    log('fin done', sum(1 for v in store.values() if isinstance(v, dict) and 'period' in v))
 
 
 # ------------------------------------------------------------------ ipo
@@ -278,5 +290,7 @@ if __name__ == '__main__':
     for j in jobs:
         if j == 'disclosures':
             disclosures(full)
+        elif j == 'fin':
+            fin(incremental='--inc' in args)
         else:
             globals()[j]()
