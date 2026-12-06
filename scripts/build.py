@@ -360,8 +360,10 @@ def build_fund(asof, summ):
             tags.append('CB 차환 수요')
         elif cbc > 0:
             tags.append('CB 전환 예상')
-        if len([x for x in lbs if x is not None and x > 50]) >= 2:
-            tags.append('관리종목 위험')
+        if len([x for x in lbs[:2] if x is not None and x > 50]) >= 2:
+            tags.append('관리종목 요건 해당')  # 확정 실적(24·25년) 두 해 모두 법차손 50% 초과
+        elif len([x for x in lbs if x is not None and x > 50]) >= 2:
+            tags.append('관리종목 위험(26년 추정)')  # 26년 연환산 추정치를 넣어야 두 해가 됨
         last_raise = raises[0]['d'] if raises else None
         if burn > 0 and (not last_raise or last_raise < (T - timedelta(days=365)).isoformat()):
             tags.append('조달 공백')
