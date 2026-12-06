@@ -265,7 +265,7 @@ tr.pick{cursor:pointer}tr.pick:hover td{background:color-mix(in srgb,var(--acc) 
   <h2>자금조달 니즈 — 언제, 얼마나</h2>
   <p class="sub" id="fsub"></p>
   <div id="fsum"></div>
-  <div class="seg" id="fflt"></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="frun" aria-label="런웨이" style="min-height:38px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:0 12px;font-size:14px"><option value="0">런웨이 전체</option><option value="6">런웨이 6개월 미만</option><option value="12">런웨이 12개월 미만</option><option value="18">런웨이 18개월 미만</option><option value="24">런웨이 24개월 미만</option><option value="36">런웨이 36개월 미만</option></select><div class="seg" id="fflt" style="margin:0"></div></div>
   <div id="p3rev"></div>
   <div class="seg" id="fsort"></div>
   <div class="scroll"><table id="ftab"></table></div>
@@ -589,7 +589,7 @@ tsvg.addEventListener('click',e=>{const t=e.target.closest('circle');if(!t)retur
 const tro=new ResizeObserver(drawTl);tro.observe(tsvg);
 
 /* fund */
-let FD=null,fflt='all',fsort='run',fopen=new Set();
+let FD=null,fflt='all',frun=0,fsort='run',fopen=new Set();
 const eok=v=>v==null?'–':(Math.abs(v)>=10000?(v/10000).toFixed(2)+'조':Math.round(v).toLocaleString()+'억');
 const TAGC={'현금 부족':'#d43c3c','CB 차환 수요':'#e07b2f','CB 전환 예상':'#4fc28a','관리종목 위험':'#a98cf0','조달 공백':'#2ea3e6','최대주주 지분 낮음':'#6b7c90'};
 const mdiff=w=>{const [y,m]=w.split('-').map(Number);return (y-2026)*12+(m-12)};
@@ -610,11 +610,11 @@ function rFund(){
   const fcut=addD(ASOF,-14);const RS=rows.flatMap(r=>r.rs.filter(x=>x.d>=fcut&&['CB','BW','유증','EB'].includes(x.k)).map(x=>({...x,n:r.n}))).sort((a,b)=>b.d.localeCompare(a.d));
   const KCOL={CB:'#2f6fd6',BW:'#7a4fd0',EB:'#0f8f8a','유증':'#c2571a'};const fr=x=>`<li><span class="d">${esc(md(x.d))}</span><div><a class="rn" href="#co" data-co="${esc(x.n)}">${esc(x.n)}</a><span class="rk" style="color:${KCOL[x.k]||'var(--mute)'}">${esc(x.k)}</span><span class="amt">${x.a?eok(x.a):'–'}</span>${x.p||x.h?` <span class="x">${x.p?`${x.k==='유증'?'발행가':'전환가'} ${won(x.p)}원`:''}${x.p&&x.h?' · ':''}${x.h?esc(x.h):''}</span>`:''}</div>${x.u?`<a class="src" href="${esc(x.u)}" target="_blank" rel="noopener" title="DART 원문">원문↗</a>`:'<span></span>'}</li>`;
   $('fsum').innerHTML=`<div class="panel" style="padding:12px 14px"><div class="hd"><b>최근 2주 조달 공시</b><span class="sm">${RS.length}건 · 유상증자·CB·BW·EB 발행 결정</span></div>${RS.length?`<ul class="rl">${RS.slice(0,8).map(fr).join('')}</ul>${RS.length>8?`<details><summary class="sm" style="margin-top:6px">더보기 ${RS.length-8}건</summary><ul class="rl">${RS.slice(8).map(fr).join('')}</ul></details>`:''}`:'<p class="empty">최근 2주 조달 공시 없음</p>'}</div>`;
-  seg($('fflt'),[['all','전체'],['r6','런웨이 6개월 미만'],['r12','12개월 미만'],['lb','관리종목 위험'],['p3f','임상 3상 펀드']],fflt,v=>{fflt=v;rFund()});
+  seg($('fflt'),[['all','전체'],['lb','관리종목 위험'],['p3f','임상 3상 펀드']],fflt,v=>{fflt=v;rFund()});$('frun').value=frun;$('frun').onchange=e=>{frun=+e.target.value;rFund()};
   rP3rev();
   seg($('fsort'),[['run','런웨이 짧은 순'],['short','부족 자금 큰 순'],['refi','차환 수요 큰 순'],['ovh','오버행 희석률 큰 순'],['mc','시총순'],['n','가나다순']],fsort,v=>{fsort=v;rFund()});
   const q=st.q.trim().toLowerCase();
-  let xs=rows.filter(r=>(!q||r.n.toLowerCase().includes(q)||r.c.includes(q))&&(!wonly||WL.has(r.n))&&(fflt==='all'||fflt==='p3f'||(fflt==='r6'&&r.run!=null&&r.run<6)||(fflt==='r12'&&r.run!=null&&r.run<12)||(fflt==='op'&&r.op>0)||(fflt==='rf'&&r.refi>0)||(fflt==='lb'&&r.tags.includes('관리종목 위험'))||(fflt==='ov'&&OV[r.c]))&&(fflt!=='p3f'||P3BY[r.c]));
+  let xs=rows.filter(r=>(!q||r.n.toLowerCase().includes(q)||r.c.includes(q))&&(!wonly||WL.has(r.n))&&(!frun||(r.run!=null&&r.run<frun))&&(fflt==='all'||fflt==='p3f'||(fflt==='op'&&r.op>0)||(fflt==='rf'&&r.refi>0)||(fflt==='lb'&&r.tags.includes('관리종목 위험'))||(fflt==='ov'&&OV[r.c]))&&(fflt!=='p3f'||P3BY[r.c]));
   const S={run:(a,b)=>(a.run??9999)-(b.run??9999)||b.short-a.short,short:(a,b)=>b.short-a.short,refi:(a,b)=>b.refi-a.refi,ovh:(a,b)=>((OV[b.c]||{}).dil||-1)-((OV[a.c]||{}).dil||-1),mc:(a,b)=>(b.mc||0)-(a.mc||0),n:(a,b)=>a.n.localeCompare(b.n,'ko')};xs.sort(S[fsort]);
   $('ftab').innerHTML='<tr><th>종목</th><th>런웨이<div class="sm">영업자금·LTM 기준</div></th><th class="hide-s">CB 차환 수요</th><th>12개월 부족<div class="sm">운영+차환</div></th><th>오버행<div class="sm">잔액 · 희석률</div></th><th class="hide-s">시총</th></tr>'+xs.slice(0,150).map(r=>{const o=fopen.has(r.c);const tg=r.tags.map(t=>`<span class="badge" style="border-color:${TAGC[t]};color:${TAGC[t]}">${esc(t)}</span>`).join(' ');
     const cbcell=r.cbc?(r.refi?`<b>${eok(r.refi)}</b><div class="sm">${r.ratio!=null?'주가/전환가 '+r.ratio+'%':'전환가 미확인'}</div>`:'<span class="sm">–</span>'):'<span class="sm">–</span>';
