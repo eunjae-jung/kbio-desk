@@ -468,10 +468,12 @@ function calEvents(){
     const e={co,title,desc,status,k:evKind(title+' '+desc)};
     if(m&&dm){let y=+m[1];if(+dm[1]<+m[2]-6)y++;e.date=`${y}-${String(dm[1]).padStart(2,'0')}-${String(dm[2]).padStart(2,'0')}`;out.push(e)}
     else{e.when=m?`${m[1]}.${m[2]}`:(when||'미정');e.day=day||'';und.push(e)}});
-  (D.ipo||[]).forEach(i=>[[1,'1개월'],[3,'3개월'],[6,'6개월'],[12,'1년']].forEach(([n,l])=>{const d=addM(i.listed,n);if(d>=addD(TODAY,-31)&&d<=addM(TODAY,12))out.push({date:d,co:i.name,title:`상장 ${l} 보호예수 해제 가능`,desc:`상장 ${i.listed.slice(2).replace(/-/g,'.')} · 공모가 ${won(i.price)}원 · 현재 ${won(i.last)}원`,status:'계산',k:'보호예수'})}));
+  const near=(co,d,re)=>out.some(e=>e.status!=='계산'&&e.co===co&&re.test(e.title+' '+(e.desc||''))&&Math.abs((new Date(e.date)-new Date(d))/864e5)<=3);
+  (D.ipo||[]).forEach(i=>[[1,'1개월'],[3,'3개월'],[6,'6개월'],[12,'1년']].forEach(([n,l])=>{const d=addM(i.listed,n);if(d>=addD(TODAY,-31)&&d<=addM(TODAY,12)&&!near(i.name,d,/보호예수|의무보유|락업/))out.push({date:d,co:i.name,title:`상장 ${l} 보호예수 해제 가능`,desc:`상장 ${i.listed.slice(2).replace(/-/g,'.')} · 공모가 ${won(i.price)}원 · 현재 ${won(i.last)}원`,status:'계산',k:'보호예수'})}));
   (P.items||[]).forEach(i=>{if(i.stage==='철회')return;if(i.demand)out.push({date:i.demand[0],co:i.name,title:'IPO 수요예측 시작',desc:`${i.demand[0].slice(5).replace('-','/')}~${i.demand[1].slice(5).replace('-','/')} · 밴드 ${i.band?won(i.band[0])+'~'+won(i.band[1])+'원':'–'} · ${i.uw||''}`,status:'공시',k:'IPO',url:i.url});
     if(i.sub)out.push({date:i.sub[0],co:i.name,title:'IPO 일반청약',desc:`${i.sub[0].slice(5).replace('-','/')}~${i.sub[1].slice(5).replace('-','/')} · 납입 ${i.pay?i.pay.slice(5).replace('-','/'):'–'}`,status:'공시',k:'IPO',url:i.url})});
-  (D.cb||[]).forEach(r=>{if(r.start&&r.start>=TODAY)out.push({date:r.start,co:r.co,title:`${r.kind} ${r.no} 전환청구 시작`,desc:`전환가 ${won(r.cp)}원 · 현재가 대비 ${pct(r.gap)} · 희석 ${r.dil!=null?r.dil.toFixed(2)+'%':'–'}`,status:'공시',k:'CB·BW',url:r.url})});
+  const cg={};(D.cb||[]).forEach(r=>{if(!r.start||r.start<TODAY||near(r.co,r.start,new RegExp(r.no+'.*(전환|행사)|(전환|행사).*'+r.no)))return;const k=[r.co,r.start,r.kind,r.cp].join('|');(cg[k]=cg[k]||[]).push(r)});
+  Object.values(cg).forEach(g=>{const r=g[0],dil=g.reduce((s,x)=>s+(x.dil||0),0);out.push({date:r.start,co:r.co,title:`${r.kind} ${g.map(x=>x.no.replace('회','')).join('·')}회 전환청구 시작`,desc:`전환가 ${won(r.cp)}원 · 현재가 대비 ${pct(r.gap)} · 희석 ${dil?dil.toFixed(2)+'%':'–'}${g.length>1?' (합산)':''}`,status:'공시',k:'CB·BW',url:r.url})});
   const q=st.q.trim().toLowerCase();const f=e=>(!q||(e.co||'').toLowerCase().includes(q))&&(!wonly||!e.co||WL.has(e.co));
   return [out.filter(f).sort((a,b)=>a.date.localeCompare(b.date)),und.filter(f)];
 }
