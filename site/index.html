@@ -464,9 +464,10 @@ const evKind=t=>/IPO|상장|수요예측|청약|공모/.test(t)?'IPO':/보호예
 let cmon=null,cday=null;
 function calEvents(){
   const out=[],und=[];
-  UP.forEach(([when,day,co,title,desc,status])=>{const m=/^(\d{4})-(\d{2})/.exec(when||'');const dm=/(\d{1,2})\/(\d{1,2})/.exec(day||'');
+  UP.forEach(([when,day,co,title,desc,status])=>{const w=(when||'').replace(/\./g,'-');const m=/^(\d{4})-(\d{2})(?![~\d])/.exec(w);const full=/^(\d{4})-(\d{2})-(\d{2})/.exec(w);const dm=/(\d{1,2})\/(\d{1,2})/.exec(day||'');
     const e={co,title,desc,status,k:evKind(title+' '+desc)};
-    if(m&&dm){let y=+m[1];if(+dm[1]<+m[2]-6)y++;e.date=`${y}-${String(dm[1]).padStart(2,'0')}-${String(dm[2]).padStart(2,'0')}`;out.push(e)}
+    if(full){e.date=full[0];out.push(e)}
+    else if(m&&dm){let y=+m[1];if(+dm[1]<+m[2]-6)y++;e.date=`${y}-${String(dm[1]).padStart(2,'0')}-${String(dm[2]).padStart(2,'0')}`;out.push(e)}
     else{e.when=m?`${m[1]}.${m[2]}`:(when||'미정');e.day=day||'';und.push(e)}});
   const near=(co,d,re)=>out.some(e=>e.status!=='계산'&&e.co===co&&re.test(e.title+' '+(e.desc||''))&&Math.abs((new Date(e.date)-new Date(d))/864e5)<=3);
   (D.ipo||[]).forEach(i=>[[1,'1개월'],[3,'3개월'],[6,'6개월'],[12,'1년']].forEach(([n,l])=>{const d=addM(i.listed,n);if(d>=addD(TODAY,-31)&&d<=addM(TODAY,12)&&!near(i.name,d,/보호예수|의무보유|락업/))out.push({date:d,co:i.name,title:`상장 ${l} 보호예수 해제 가능`,desc:`상장 ${i.listed.slice(2).replace(/-/g,'.')} · 공모가 ${won(i.price)}원 · 현재 ${won(i.last)}원`,status:'계산',k:'보호예수'})}));
