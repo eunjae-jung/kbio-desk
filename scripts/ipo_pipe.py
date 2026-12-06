@@ -44,6 +44,9 @@ def parse(t):
     if m:
         y = int(m.group(1))
         r['demand'] = [f'{y}-{int(m.group(2)):02d}-{int(m.group(3)):02d}', f'{int(m.group(4) or y)}-{int(m.group(5)):02d}-{int(m.group(6)):02d}']
+    m = re.search(r'상장\s*예정\s*주식\s*수\s*(?:\(보통주\))?\s*[:：]?\s*([\d,]{6,})\s*주', t)
+    if m:
+        r['shares'] = int(m.group(1).replace(',', ''))
     uw = []
     for mm in re.finditer(r'(?:공동)?대표주관(?:회사)?\s+([가-힣A-Za-z]+(?:증권|투자증권|금융투자))', t):
         if mm.group(1) not in uw:
@@ -77,7 +80,7 @@ def main():
             continue
         doc = docs[0]
         old = store.get(cc, {})
-        if old.get('r') == doc['rcept_no']:
+        if old.get('r') == doc['rcept_no'] and 'shares' in old:
             info = old
         else:
             info = {'r': doc['rcept_no'], **parse(body(doc['rcept_no']))}

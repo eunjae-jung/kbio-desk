@@ -463,7 +463,7 @@ def build_ipo_pipe():
             continue
         stage = '철회' if x.get('withdrawn') else ('상장 임박' if x.get('result') else ('청약 완료' if x.get('sub') and x['sub'][1] < T0 else '공모 진행'))
         it = {'name': x['name'], 'stage': stage, 'band': x.get('band'), 'price': x.get('price') if x.get('fixed') else None,
-              'demand': x.get('demand'), 'sub': x.get('sub'), 'pay': x.get('pay'), 'uw': x.get('uw', ''), 'doc': x.get('filed_doc'),
+              'shares': x.get('shares'), 'demand': x.get('demand'), 'sub': x.get('sub'), 'pay': x.get('pay'), 'uw': x.get('uw', ''), 'doc': x.get('filed_doc'),
               'withdrawn': x.get('withdrawn'), 'url': dart_url(x['r']), 'src': 'DART'}
         c = next((m for m in cfg['items'] if m['name'] == x['name']), None)
         if c:
