@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- v8 -->
 <title>K-바이오 데스크</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
 <style>
@@ -576,7 +577,8 @@ function drawTl(){
   const nt=W<520?3:5;for(let k=0;k<nt;k++){const i=Math.round(k*(dates.length-1)/(nt-1));g+=`<text x="${x(dates[i])}" y="${H-6}" font-size="11" fill="var(--mute)" text-anchor="${k===0?'start':k===nt-1?'end':'middle'}">${dates[i].slice(2).replace(/-/g,'.')}</text>`}
   g+=`<path d="${dates.map((d,i)=>(i?'L':'M')+x(d).toFixed(1)+' '+y(cl[i]).toFixed(1)).join('')}" fill="none" stroke="var(--ink)" stroke-width="1.6" opacity=".85"/>`;
   const evs=tlEvents(c,dates[0]);const pAt=d=>{let i=dates.findIndex(z=>z>=d);if(i<0)i=dates.length-1;return cl[i]};
-  evs.forEach((e,j)=>{g+=`<circle cx="${x(e.date).toFixed(1)}" cy="${y(pAt(e.date)).toFixed(1)}" r="5" fill="${kcol(e.k)}" stroke="var(--card)" stroke-width="1.5" data-j="${j}"><title>${esc(e.date)} ${esc(e.title)}</title></circle>`});
+  evs.forEach((e,j)=>{g+=`<circle cx="${x(e.date).toFixed(1)}" cy="${y(pAt(e.date)).toFixed(1)}" r="5" fill="${kcol(e.k)}" stroke="var(--card)" stroke-width="1.5" data-j="${j}"><!-- v8 -->
+<title>${esc(e.date)} ${esc(e.title)}</title></circle>`});
   tsvg.innerHTML=g;
   $('tllist').innerHTML=evs.map((e,j)=>`<li id="tle${j}"><a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a><div class="meta"><span class="dot" style="background:${kcol(e.k)}"></span><span class="badge">${esc(e.k)}</span><span>${esc(e.date.slice(2).replace(/-/g,'.'))}</span></div></li>`).join('')||'<li class="empty">선택한 종류의 공시 없음</li>';
 }
@@ -657,7 +659,8 @@ function drawCo(){
   g+=`<path d="${dates.map((d,i)=>(i?'L':'M')+x(d).toFixed(1)+' '+y(cl[i]).toFixed(1)).join('')}" fill="none" stroke="var(--ink)" stroke-width="1.6" opacity=".85"/>`;
   const keep=new Set(['사업·임상','자금조달','합병·M&A']);const evs=(c.full||c.disclosures).filter(d=>d.date>=dates[0]&&keep.has(d.k)&&!/정정/.test(d.title.slice(0,8)));
   const pAt=d=>{let i=dates.findIndex(z=>z>=d);if(i<0)i=dates.length-1;return cl[i]};
-  evs.forEach(e=>{g+=`<circle cx="${x(e.date).toFixed(1)}" cy="${y(pAt(e.date)).toFixed(1)}" r="5" fill="${kcol(e.k)}" stroke="var(--card)" stroke-width="1.5"><title>${esc(e.date)} ${esc(e.title)}</title></circle>`});
+  evs.forEach(e=>{g+=`<circle cx="${x(e.date).toFixed(1)}" cy="${y(pAt(e.date)).toFixed(1)}" r="5" fill="${kcol(e.k)}" stroke="var(--card)" stroke-width="1.5"><!-- v8 -->
+<title>${esc(e.date)} ${esc(e.title)}</title></circle>`});
   sv.innerHTML=g;
 }
 document.addEventListener('click',e=>{const a=e.target.closest('a[data-co]');if(a&&!a.closest('#ptab')&&!a.closest('#ftab')){e.preventDefault();openCo(a.dataset.co)}});
