@@ -3,6 +3,9 @@ name: daily-update
 on:
   schedule:
     - cron: '17 21 * * 0-4'   # 평일 06:17 KST (UTC 21:17, 일~목)
+  push:
+    branches: [main]
+    paths: ['config/**', 'site/index.html']   # KIPAI 등이 설정을 고치면 수집 없이 화면만 다시 만듦
   workflow_dispatch:
     inputs:
       full:
@@ -37,16 +40,21 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - name: 주가
+        if: github.event_name != 'push'
         run: python scripts/collect.py prices
       - name: 공시
+        if: github.event_name != 'push'
         run: python scripts/collect.py disclosures
       - name: 임상·허가 공시
+        if: github.event_name != 'push'
         run: python scripts/clinical.py
         continue-on-error: true
       - name: 뉴스
+        if: github.event_name != 'push'
         run: python scripts/collect.py news
         continue-on-error: true
       - name: 재무·IPO (월요일 또는 수동 전체)
+        if: github.event_name != 'push'
         run: |
           if [ "$(date +%u)" = "1" ] || [ "${{ inputs.full }}" = "true" ]; then
             python scripts/collect.py fin
@@ -63,6 +71,7 @@ jobs:
           git config user.email "actions@users.noreply.github.com"
           git add data site/data
           git diff --cached --quiet || git commit -m "data $(date +%F)"
+          git pull --rebase origin main
           git push
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
