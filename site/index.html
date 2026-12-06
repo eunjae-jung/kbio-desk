@@ -471,11 +471,19 @@ function calEvents(){
     else if(m&&dm){let y=+m[1];if(+dm[1]<+m[2]-6)y++;e.date=`${y}-${String(dm[1]).padStart(2,'0')}-${String(dm[2]).padStart(2,'0')}`;out.push(e)}
     else{e.when=m?`${m[1]}.${m[2]}`:(when||'미정');e.day=day||'';und.push(e)}});
   const near=(co,d,re)=>out.some(e=>e.status!=='계산'&&e.co===co&&re.test(e.title+' '+(e.desc||''))&&Math.abs((new Date(e.date)-new Date(d))/864e5)<=3);
-  (D.ipo||[]).forEach(i=>[[1,'1개월'],[3,'3개월'],[6,'6개월'],[12,'1년']].forEach(([n,l])=>{const d=wkd(addM(i.listed,n));if(d>=addD(TODAY,-31)&&d<=addM(TODAY,12)&&!near(i.name,d,/보호예수|의무보유|락업/))out.push({date:d,co:i.name,title:`상장 ${l} 보호예수 해제 가능`,desc:`상장 ${i.listed.slice(2).replace(/-/g,'.')} · 공모가 ${won(i.price)}원 · 현재 ${won(i.last)}원`,status:'계산',k:'보호예수'})}));
+  const fmtS=n=>n>=1e4?(n/1e4).toFixed(n>=1e5?0:1).replace(/\.0$/,'')+'만주':n.toLocaleString()+'주';
+  (D.ipo||[]).forEach(i=>{const lk=i.lk,G={};const add=(d,lab,k,v)=>{const g=G[d]||(G[d]={lab,h:0,i:0});g[k]+=v};
+    if(lk&&lk.h)Object.entries(lk.h).forEach(([m,v])=>{m=+m;add(wkd(m<1?addD(i.listed,Math.round(m*30)):addM(i.listed,m)),m>=12&&m%12===0?(m/12)+'년':m+'개월','h',v)});
+    else [[1,'1개월'],[3,'3개월'],[6,'6개월'],[12,'1년']].forEach(([m,l])=>add(wkd(addM(i.listed,m)),l,'h',0));
+    if(lk&&lk.i)Object.entries(lk.i).forEach(([d,v])=>{d=+d;add(wkd(d===15?addD(i.listed,15):addM(i.listed,Math.round(d/30))),d===15?'15일':Math.round(d/30)+'개월','i',v)});
+    Object.entries(G).forEach(([d,g])=>{if(d<addD(TODAY,-31)||d>addM(TODAY,12))return;const exact=lk&&(lk.h||g.i);if(!exact&&near(i.name,d,/보호예수|의무보유|락업/))return;
+      const parts=[g.h?`기존주주 ${fmtS(g.h)}`:'',g.i?`기관 확약 ${fmtS(g.i)}`:''].filter(Boolean),sum=g.h+g.i;
+      out.push({date:d,co:i.name,title:`상장 ${g.lab} 의무보유 해제${sum&&lk.tot&&sum/lk.tot>=0.0005?` (${(sum/lk.tot*100).toFixed(1)}%)`:''}`,desc:(parts.length?parts.join(' · ')+(lk&&!lk.h?' (기존주주 물량 미확인)':'')+' · ':'')+`상장 ${i.listed.slice(2).replace(/-/g,'.')} · 공모가 ${won(i.price)}원 · 현재 ${won(i.last)}원`,status:exact?'공시':'계산',k:'보호예수',url:exact&&lk.u?lk.u:undefined,auto:exact})})});
   (P.items||[]).forEach(i=>{if(i.stage==='철회')return;if(i.demand)out.push({date:i.demand[0],co:i.name,title:'IPO 수요예측 시작',desc:`${i.demand[0].slice(5).replace('-','/')}~${i.demand[1].slice(5).replace('-','/')} · 밴드 ${i.band?won(i.band[0])+'~'+won(i.band[1])+'원':'–'} · ${i.uw||''}`,status:'공시',k:'IPO',url:i.url});
     if(i.sub)out.push({date:i.sub[0],co:i.name,title:'IPO 일반청약',desc:`${i.sub[0].slice(5).replace('-','/')}~${i.sub[1].slice(5).replace('-','/')} · 납입 ${i.pay?i.pay.slice(5).replace('-','/'):'–'}`,status:'공시',k:'IPO',url:i.url})});
   const cg={};(D.cb||[]).forEach(r=>{if(!r.start||r.start<TODAY||near(r.co,r.start,new RegExp(r.no+'.*(전환|행사)|(전환|행사).*'+r.no)))return;const k=[r.co,r.start,r.kind,r.cp].join('|');(cg[k]=cg[k]||[]).push(r)});
   Object.values(cg).forEach(g=>{const r=g[0],dil=g.reduce((s,x)=>s+(x.dil||0),0);out.push({date:r.start,co:r.co,title:`${r.kind} ${g.map(x=>x.no.replace('회','')).join('·')}회 전환청구 시작`,desc:`전환가 ${won(r.cp)}원 · 현재가 대비 ${pct(r.gap)} · 희석 ${dil?dil.toFixed(2)+'%':'–'}${g.length>1?' (합산)':''}`,status:'공시',k:'CB·BW',url:r.url})});
+  const AX=out.filter(e=>e.auto);for(let k=out.length-1;k>=0;k--){const e=out[k];if(e.status!=='공시'&&e.status!=='계산'&&/보호예수|의무보유/.test(e.title)&&AX.some(x=>x.co===e.co&&Math.abs((new Date(x.date)-new Date(e.date))/864e5)<=3))out.splice(k,1)}
   const q=st.q.trim().toLowerCase();const f=e=>(!q||(e.co||'').toLowerCase().includes(q))&&(!wonly||!e.co||WL.has(e.co));
   return [out.filter(f).sort((a,b)=>a.date.localeCompare(b.date)),und.filter(f)];
 }

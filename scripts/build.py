@@ -19,7 +19,8 @@ IPO_RAW = load(p(RAW, 'ipo.json'), {})
 IPO_OV = load(p(CFG, 'ipo_overrides.json'), {})
 KDR = {'코오롱티슈진': 5}
 OVM = load(p(CFG, 'overhang_manual.json'), {'rows': [], 'fix': {}})
-CBB = load(p(RAW, 'cbbal.json'), {})  # 정기보고서 미상환 CB·BW 잔액 (scripts/cbbal.py)  # 보통주 1주 = KDR 5주
+CBB = load(p(RAW, 'cbbal.json'), {})
+LKU = load(p(RAW, 'lockup.json'), {})  # IPO 의무보유 물량 (scripts/lockup.py)  # 정기보고서 미상환 CB·BW 잔액 (scripts/cbbal.py)  # 보통주 1주 = KDR 5주
 
 MINOR = re.compile(r'분기보고서|반기보고서|사업보고서|기업설명회|대량보유|소유상황|소유주식|대규모기업집단|공정거래|지급수단|지속가능|권리락|매매거래정지|본점|주식매수선택권|자기주식|기업지배구조|감사보고서|정정신고서제출요구|기타경영사항\(자율공시\)\(투자설명회')
 
@@ -434,6 +435,12 @@ def build_ipo(summ):
         j = next((k for k, d in enumerate(s['d']) if d >= y1d), None)
         out.append({'name': x['name'], 'code': code, 'sec': u['sec'], 'price': ov.get('price', x['price']), 'uw': x.get('uw', ''), 'listed': listed,
                     'last': s['c'][-1], 'mcap': (by_code.get(code) or {}).get('mc'), 'y1': s['c'][j] if j is not None else None, 'r': x.get('r', '')})
+        lk = LKU.get(code) or {}
+        h, chk = lk.get('hold') or {}, lk.get('chk')
+        hok = bool(h and chk and abs(sum(h.values()) - chk) / chk <= 0.02)  # 표 합계와 맞을 때만 기존주주 물량 사용
+        if hok or lk.get('inst'):
+            out[-1]['lk'] = {'h': {str(k): v for k, v in h.items()} if hok else None, 'i': {str(k): v for k, v in (lk.get('inst') or {}).items() if v},
+                             'tot': lk.get('tot'), 'u': dart_url(lk['pros']) if lk.get('pros') else ''}
     out.sort(key=lambda x: x['listed'], reverse=True)
     save(p(SITE, 'ipo.json'), out)
     log('ipo', len(out))
