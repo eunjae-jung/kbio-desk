@@ -610,7 +610,7 @@ function rFund(){
   const fcut=addD(ASOF,-14);const RS=rows.flatMap(r=>r.rs.filter(x=>x.d>=fcut&&['CB','BW','유증','EB'].includes(x.k)).map(x=>({...x,n:r.n}))).sort((a,b)=>b.d.localeCompare(a.d));
   const KCOL={CB:'#2f6fd6',BW:'#7a4fd0',EB:'#0f8f8a','유증':'#c2571a'};const fr=x=>`<li><span class="d">${esc(md(x.d))}</span><div><a class="rn" href="#co" data-co="${esc(x.n)}">${esc(x.n)}</a><span class="rk" style="color:${KCOL[x.k]||'var(--mute)'}">${esc(x.k)}</span><span class="amt">${x.a?eok(x.a):'–'}</span>${x.p||x.h?` <span class="x">${x.p?`${x.k==='유증'?'발행가':'전환가'} ${won(x.p)}원`:''}${x.p&&x.h?' · ':''}${x.h?esc(x.h):''}</span>`:''}</div>${x.u?`<a class="src" href="${esc(x.u)}" target="_blank" rel="noopener" title="DART 원문">원문↗</a>`:'<span></span>'}</li>`;
   $('fsum').innerHTML=`<div class="panel" style="padding:12px 14px"><div class="hd"><b>최근 2주 조달 공시</b><span class="sm">${RS.length}건 · 유상증자·CB·BW·EB 발행 결정</span></div>${RS.length?`<ul class="rl">${RS.slice(0,8).map(fr).join('')}</ul>${RS.length>8?`<details><summary class="sm" style="margin-top:6px">더보기 ${RS.length-8}건</summary><ul class="rl">${RS.slice(8).map(fr).join('')}</ul></details>`:''}`:'<p class="empty">최근 2주 조달 공시 없음</p>'}</div>`;
-  seg($('fflt'),[['all','전체'],['r6','런웨이 6개월 미만'],['r12','12개월 미만'],['op','운영자금 부족'],['rf','CB 차환 수요'],['lb','관리종목 위험'],['ov','오버행 있음'],['p3f','임상 3상 펀드']],fflt,v=>{fflt=v;rFund()});
+  seg($('fflt'),[['all','전체'],['r6','런웨이 6개월 미만'],['r12','12개월 미만'],['lb','관리종목 위험'],['p3f','임상 3상 펀드']],fflt,v=>{fflt=v;rFund()});
   rP3rev();
   seg($('fsort'),[['run','런웨이 짧은 순'],['short','부족 자금 큰 순'],['refi','차환 수요 큰 순'],['ovh','오버행 희석률 큰 순'],['mc','시총순'],['n','가나다순']],fsort,v=>{fsort=v;rFund()});
   const q=st.q.trim().toLowerCase();
