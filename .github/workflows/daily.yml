@@ -62,6 +62,7 @@ jobs:
             python scripts/collect.py fin --inc
           fi
           python scripts/collect.py ipo
+          python scripts/ipo_pipe.py
           python scripts/pipeline.py
       - name: 화면용 파일 생성
         run: python scripts/build.py

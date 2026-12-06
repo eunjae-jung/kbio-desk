@@ -342,12 +342,12 @@ def build_fund(asof, summ):
             ovh.append({'co': u['name'], 'code': u['code'], 'kind': s['kind'], 'no': s['no'], 'amt': round(s['amt'] / 1e8, 1) if s.get('amt') else None,
                         'cp': s['cp'], 'floor': s.get('floor'), 'fpct': s.get('pct'), 'atfloor': atf,
                         'gap': round((px / cp_eq - 1) * 100, 1) if px else None, 'dil': dil, 'start': s.get('start') if s.get('start') and s['start'] > T.isoformat() else '',
-                        'date': s['date'], 'url': dart_url(s['r']), 'note': '; '.join(x for x in [('KDR 기준 환산(보통주 1주=KDR 5주)' if k5 > 1 else ''), ('' if s.get('src', '').startswith('조정') else '발행액 기준(이후 전환·상환 미반영)')] if x)})
+                        'date': s['date'], 'src': '조정' if s.get('src', '').startswith('조정') else '발행', 'url': dart_url(s['r']), 'note': '; '.join(x for x in [('KDR 기준 환산(보통주 1주=KDR 5주)' if k5 > 1 else ''), ('' if s.get('src', '').startswith('조정') else '발행액 기준(이후 전환·상환 미반영)')] if x)})
         for m in OVM['rows']:
             if m['co'] != u['name']:
                 continue
             shs = m['amt'] * 1e8 / m['cp']
-            ovh.append({**m, 'code': u['code'], 'atfloor': bool(m.get('floor') and m['cp'] <= m['floor'] * 1.001),
+            ovh.append({**m, 'src': m.get('src', '조정'), 'code': u['code'], 'atfloor': bool(m.get('floor') and m['cp'] <= m['floor'] * 1.001),
                         'gap': round((px / m['cp'] - 1) * 100, 1) if px else None, 'dil': round(shs / sh_out * 100, 2) if sh_out else None, 'pref': True})
     save(p(SITE, 'fund.json'), {'n': len(rows), 'rows': rows})
     save(p(SITE, 'cb.json'), ovh)
@@ -451,6 +451,42 @@ def build_phase3():
     log('phase3 ok', sum(i['status'] == 'ok' for i in items), 'review', sum(i['status'] != 'ok' for i in items), 'auto', len(auto))
 
 
+# ================================================================ IPO 진행 현황(상장 전)
+def build_ipo_pipe():
+    raw = load(p(RAW, 'ipo_pipe.json'), {})
+    cfg = load(p(CFG, 'ipo_pipeline.json'), {'items': []})
+    T0 = T.isoformat()
+    items = []
+    seen = set()
+    for x in raw.values():
+        if x.get('withdrawn') and x['withdrawn'] < (T - timedelta(days=30)).isoformat():
+            continue
+        stage = '철회' if x.get('withdrawn') else ('상장 임박' if x.get('result') else ('청약 완료' if x.get('sub') and x['sub'][1] < T0 else '공모 진행'))
+        it = {'name': x['name'], 'stage': stage, 'band': x.get('band'), 'price': x.get('price') if x.get('fixed') else None,
+              'demand': x.get('demand'), 'sub': x.get('sub'), 'pay': x.get('pay'), 'uw': x.get('uw', ''), 'doc': x.get('filed_doc'),
+              'withdrawn': x.get('withdrawn'), 'url': dart_url(x['r']), 'src': 'DART'}
+        c = next((m for m in cfg['items'] if m['name'] == x['name']), None)
+        if c:
+            it.update({k: c[k] for k in ('filed', 'approved', 'biz', 'tech') if c.get(k)})
+        items.append(it)
+        seen.add(x['name'])
+    for c in cfg['items']:
+        if c['name'] in seen or c.get('stage') in ('상장', '철회') and (c.get('updated') or '') < (T - timedelta(days=30)).isoformat():
+            continue
+        items.append({'name': c['name'], 'stage': c.get('stage', '청구'), 'filed': c.get('filed'), 'approved': c.get('approved'),
+                      'uw': c.get('uw', ''), 'biz': c.get('biz', ''), 'tech': c.get('tech'), 'url': c.get('url', ''), 'src': c.get('src', '보도')})
+    order = {'상장 임박': 0, '청약 완료': 1, '공모 진행': 2, '승인': 3, '청구': 4, '철회': 9}
+    items.sort(key=lambda i: (order.get(i['stage'], 5), (i.get('sub') or [i.get('approved') or i.get('filed') or ''])[0]))
+    save(p(SITE, 'ipo_pipe.json'), {'asof': T0, 'items': items})
+    log('ipo_pipe', len(items))
+
+
+# ================================================================ 오늘의 주요(KIPAI 선정, 없으면 규칙)
+def build_highlights():
+    h = load(p(CFG, 'highlights.json'), {})
+    save(p(SITE, 'highlights.json'), h)
+
+
 if __name__ == '__main__':
     asof = build_prices()
     summ = load(p(SITE, 'summary.json'))['companies']
@@ -459,6 +495,8 @@ if __name__ == '__main__':
     build_fund(asof, summ)
     build_deals()
     build_phase3()
+    build_ipo_pipe()
+    build_highlights()
     for f in ('events.json', 'an.json'):
         shutil.copy(p(CFG, f), p(SITE, f))
     save(p(SITE, 'universe.json'), [{'n': u['name'], 'c': u['code'], 'm': u['mkt'], 's': u['sec'], 'w': bool(u.get('watch'))} for u in U])
