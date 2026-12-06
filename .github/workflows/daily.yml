@@ -64,6 +64,7 @@ jobs:
           python scripts/collect.py ipo
           python scripts/ipo_pipe.py
           python scripts/pipeline.py
+          python scripts/cbbal.py
       - name: 화면용 파일 생성
         run: python scripts/build.py
       - name: 데이터 커밋

@@ -1,4 +1,5 @@
 """수집 원본(data/raw) → 화면용 파일(site/data). 사용법: python scripts/build.py"""
+import bisect
 import math
 import re
 import shutil
@@ -17,7 +18,8 @@ FIN = load(p(RAW, 'fin.json'), {})
 IPO_RAW = load(p(RAW, 'ipo.json'), {})
 IPO_OV = load(p(CFG, 'ipo_overrides.json'), {})
 KDR = {'코오롱티슈진': 5}
-OVM = load(p(CFG, 'overhang_manual.json'), {'rows': [], 'fix': {}})  # 보통주 1주 = KDR 5주
+OVM = load(p(CFG, 'overhang_manual.json'), {'rows': [], 'fix': {}})
+CBB = load(p(RAW, 'cbbal.json'), {})  # 정기보고서 미상환 CB·BW 잔액 (scripts/cbbal.py)  # 보통주 1주 = KDR 5주
 
 MINOR = re.compile(r'분기보고서|반기보고서|사업보고서|기업설명회|대량보유|소유상황|소유주식|대규모기업집단|공정거래|지급수단|지속가능|권리락|매매거래정지|본점|주식매수선택권|자기주식|기업지배구조|감사보고서|정정신고서제출요구|기타경영사항\(자율공시\)\(투자설명회')
 
@@ -280,8 +282,59 @@ def build_fund(asof, summ):
                 if z.get('pct'):
                     s['pct'] = z['pct']
                 ser[z['key']] = s
+        bal = CBB.get(u['code']) or {}
+        basof = bal.get('asof') or ''
+        hasbal = set()
+        for K, kk in (('CB', 'cb'), ('BW', 'bw')):
+            tab = bal.get(kk) or {}
+            if not tab or not basof or tab.get('_bad'):
+                continue
+            hasbal.add(K)
+            for no, x in tab.items():
+                key = K + no
+                s = ser.get(key)
+                if x['rem'] <= 0:
+                    if s:
+                        s['gone'] = True
+                    continue
+                if s is None:
+                    ser[key] = {'kind': K, 'no': f'{no}회', 'amt': x['rem'], 'p0': None, 'cp': x['cp'], 'floor': None, 'pct': None, 'start': None,
+                                'mat': x['mat'], 'sh': x['sh'], 'date': bal['d'], 'r': bal['r'], 'src': '잔액', 'bal': basof}
+                    continue
+                if (s.get('date') or '') <= basof and x.get('cp') and s.get('cp') and x['cp'] != s['cp']:
+                    k = x['cp'] / s['cp']
+                    if s.get('floor') and k >= 1.8 and abs(k - round(k)) < 0.05:
+                        s['floor'] *= round(k)  # 보고서 전환가가 주식병합으로 배수만큼 오른 경우 하한도 같이
+                    s['cp'] = x['cp']
+                if (s.get('date') or '') <= basof or not s.get('src', '').startswith('조정'):
+                    s['amt'] = x['rem']
+                    s['sh'] = x['sh'] if (x.get('sh') and s.get('cp') == x['cp']) else (x['rem'] / s['cp'] if s.get('cp') else x.get('sh'))
+                    s['bal'] = basof
+                    if not s.get('cp'):
+                        s['cp'] = x['cp']
+            for key, s in ser.items():
+                if s.get('kind') == K and key[len(K):] not in tab and (s.get('date') or '9999') <= basof:
+                    s['gone'] = True
         S = []
+        prs = PR.get(tick(u)) or {}
         for s in ser.values():
+            if s.get('gone'):
+                continue
+            # 발행 당시 전환가가 지금 주가(병합 반영된 수정주가) 기준보다 한참 낮으면 이후 주식병합 → 배수 보정(추정)
+            if s.get('cp') and s.get('date') and prs.get('d') and s.get('src') == '발행' and (not s.get('p0') or s['cp'] == s['p0']) and any(
+                    x['d'] > s['date'] and re.search(r'주식병합결정|^주요사항보고서\(감자결정\)$', x['t']) and '철회' not in x['t'] for x in DISC.get(u['corp'], [])):
+                i = bisect.bisect_right(prs['d'], s['date']) - 1
+                pxd = prs['c'][i] if i >= 0 else None
+                if pxd and pxd / s['cp'] > 1.8:
+                    r = pxd / s['cp']
+                    k = min((2, 3, 4, 5, 10, 20, 25, 50), key=lambda k: abs(math.log(r / k)))
+                    if abs(math.log(r / k)) < 0.35:
+                        s['cp'] *= k
+                        if s.get('floor'):
+                            s['floor'] *= k
+                        if s.get('sh'):
+                            s['sh'] /= k
+                        s['adjk'] = k
             if not s.get('cp') or (s.get('mat') and s['mat'] <= T.isoformat()):
                 continue
             if s.get('floor') and not s.get('pct') and s.get('p0'):
@@ -325,8 +378,8 @@ def build_fund(asof, summ):
         # 오버행 행: 최근 3년 발행 또는 18개월 내 조정 공시가 있는 시리즈
         k5 = KDR.get(u['name'], 1)
         for s in S:
-            if (s.get('date') or '') < (T - timedelta(days=365)).isoformat():
-                continue  # 1년 넘게 발행·조정 공시가 없으면 전환·상환 완료 가능성이 높아 제외
+            if s['kind'] not in hasbal and (s.get('date') or '') < (T - timedelta(days=365)).isoformat():
+                continue  # 보고서 잔액표가 없는 회사만: 1년 넘게 발행·조정 공시가 없으면 전환·상환 완료 가능성이 높아 제외
             if s['kind'] in ('CPS', 'RCPS') and any(m['co'] == u['name'] for m in OVM['rows']):
                 continue  # 수동 확인한 우선주 행 사용
             fx = OVM['fix'].get(f"{u['name']}|{s['kind']}|{s['no']}", {})
@@ -342,7 +395,8 @@ def build_fund(asof, summ):
             ovh.append({'co': u['name'], 'code': u['code'], 'kind': s['kind'], 'no': s['no'], 'amt': round(s['amt'] / 1e8, 1) if s.get('amt') else None,
                         'cp': s['cp'], 'floor': s.get('floor'), 'fpct': s.get('pct'), 'atfloor': atf,
                         'gap': round((px / cp_eq - 1) * 100, 1) if px else None, 'dil': dil, 'start': s.get('start') if s.get('start') and s['start'] > T.isoformat() else '',
-                        'date': s['date'], 'src': '조정' if s.get('src', '').startswith('조정') else '발행', 'url': dart_url(s['r']), 'note': '; '.join(x for x in [('KDR 기준 환산(보통주 1주=KDR 5주)' if k5 > 1 else ''), ('' if s.get('src', '').startswith('조정') else '발행액 기준(이후 전환·상환 미반영)')] if x)})
+                        'date': s['date'], 'src': '조정' if s.get('src', '').startswith('조정') else ('잔액' if s.get('src') == '잔액' else '발행'), 'url': dart_url(s['r']),
+                        'note': '; '.join(x for x in [('KDR 기준 환산(보통주 1주=KDR 5주)' if k5 > 1 else ''), (f"주식병합 반영 전환가 ×{s['adjk']}(추정)" if s.get('adjk') else ''), (f"잔액은 {basof[2:7].replace('-', '.')} 보고서 미상환 기준" if s.get('bal') else ('' if s.get('src', '').startswith('조정') else '발행액 기준(이후 전환·상환 미반영)')), ('; '.join(bal.get('note') or []) if s.get('bal') else '')] if x)})
         for m in OVM['rows']:
             if m['co'] != u['name']:
                 continue
