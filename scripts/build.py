@@ -67,7 +67,13 @@ def ret(d, c, asof, per):
 # ================================================================ 주가·요약·종목 파일
 def build_prices():
     kq, ks = PR.get('^KQ11'), PR.get('^KS11')
-    asof = kq['d'][-1]
+    # 기준일 = 종목 다수의 마지막 거래일. 지수가 하루 늦게 들어와도 기준일이 밀리지 않게 한다.
+    from collections import Counter
+    lasts = [PR[tick(u)]['d'][-1] for u in U if PR.get(tick(u))]
+    asof = Counter(lasts).most_common(1)[0][0] if lasts else kq['d'][-1]
+    idx_asof = min(kq['d'][-1], ks['d'][-1])
+    if idx_asof < asof:
+        log('WARNING index lags stocks', 'index', idx_asof, 'stocks', asof)
     PERS = ['1개월', '3개월', '6개월', 'YTD', '1년', '3년', '5년']
     idx = {'코스닥': {per: ret(kq['d'], kq['c'], asof, per) for per in PERS},
            '코스피': {per: ret(ks['d'], ks['c'], asof, per) for per in PERS}}
@@ -80,7 +86,7 @@ def build_prices():
         sh = SH.get(u['code'])
         r = {per: ret(s['d'], s['c'], asof, per) for per in PERS}
         ex = None
-        if r['YTD'] is not None and idx[u['mkt']]['YTD'] is not None:
+        if r['YTD'] is not None and idx[u['mkt']]['YTD'] is not None and idx_asof >= asof and s['d'][-1] == asof:
             ex = round(r['YTD'] - idx[u['mkt']]['YTD'], 2)
         comps.append({'n': u['name'], 'c': u['code'], 'm': u['mkt'], 's': u['sec'], 'w': bool(u.get('watch')),
                       'last': last, 'mc': round(last * sh) if sh else None, 'r': r, 'ex': ex, 'first': s['d'][0]})
@@ -89,7 +95,7 @@ def build_prices():
         save(p(SITE, 'co', u['code'] + '.json'), {'d': d, 'c': c, 'disc': disc, 'news': NEWS.get(u['code'], [])})
     kd, kc = downsample(kq['d'], kq['c'])
     sd, sc = downsample(ks['d'], ks['c'])
-    save(p(SITE, 'summary.json'), {'asof': asof, 'generated': datetime.now(KST).strftime('%Y-%m-%d %H:%M'),
+    save(p(SITE, 'summary.json'), {'asof': asof, 'idx_asof': idx_asof, 'generated': datetime.now(KST).strftime('%Y-%m-%d %H:%M'),
                                    'idx': {'코스닥': {'d': kd, 'c': kc}, '코스피': {'d': sd, 'c': sc}},
                                    'idxr': idx, 'companies': comps})
     log('summary', len(comps), 'asof', asof)

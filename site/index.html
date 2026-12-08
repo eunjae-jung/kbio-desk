@@ -693,7 +693,7 @@ Promise.all([J('summary.json'),J('fund.json').catch(()=>null),J('cb.json'),J('ip
   const byN=Object.fromEntries(CS.map(c=>[c.code,c]));
   if(FD){const BASE=p=>{const [y,m]=p.split('.').map(Number);return new Date(y,m,0)};FD.rows.forEach(r=>{r.r1y=byN[r.c]?.r?.['1년']??null;if(r.run!=null&&r.period){const d=BASE(r.period);d.setMonth(d.getMonth()+Math.min(Math.floor(r.run),600));r.when=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}})}
   try{if(!localStorage.getItem('kbio_watch')){WL=new Set(CS.filter(c=>c.w).map(c=>c.name));saveWL()}}catch(e){WL=new Set(CS.filter(c=>c.w).map(c=>c.name))}
-  $('gen').textContent='갱신 '+sm.generated+' · 주가 '+sm.asof+' 종가';$('ncos').textContent=CS.length;
+  $('gen').textContent='갱신 '+sm.generated+' · 주가 '+sm.asof+' 종가'+(sm.idx_asof&&sm.idx_asof<sm.asof?' · 지수 '+sm.idx_asof+'(지연)':'');$('ncos').textContent=CS.length;
   applyView();buildIdx();on=VIEW.slice(0,5).map(c=>c.code);autoBench();
   show(location.hash.slice(1));
 }).catch(()=>{document.querySelector('main').insertAdjacentHTML('afterbegin','<p class="empty">데이터를 불러오지 못했습니다. 새로고침해 주세요.</p>')});
