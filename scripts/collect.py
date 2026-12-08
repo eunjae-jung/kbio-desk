@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 
-from common import (CFG, RAW, api, dart_list, doctext, load, log, num, p, save,
+from common import (CFG, KST, RAW, api, dart_list, doctext, load, log, num, p, save,
                     save_doc_cache, today, universe, ymd)
 
 U = universe()
@@ -35,6 +35,8 @@ def prices():
         s = df[t].dropna()
         if len(s):
             out[t] = {'d': [x.strftime('%Y-%m-%d') for x in s.index], 'c': [round(float(v), 2) for v in s.values]}
+    _drop_intraday(out)
+    _refresh_index(yf, out)
     save(p(RAW, 'prices.json'), out)
     # 발행주식수: 주 1회 (월요일) 또는 없을 때
     sh = load(p(RAW, 'shares.json'), {})
@@ -48,6 +50,45 @@ def prices():
             sh = {k: v for k, v in ex.map(f, U) if v}
         save(p(RAW, 'shares.json'), sh)
     log('prices done', len(out), 'shares', len(sh))
+
+
+def _drop_intraday(out):
+    """장중(평일 16시 전)에 수동 실행하면 오늘 값은 종가가 아니므로 버린다."""
+    now = datetime.now(KST)
+    if now.weekday() < 5 and now.hour < 16:
+        t0 = now.strftime('%Y-%m-%d')
+        for v in out.values():
+            while v['d'] and v['d'][-1] == t0:
+                v['d'].pop(); v['c'].pop()
+
+
+def _stock_asof(out):
+    """종목 다수의 마지막 거래일 (지수와 무관한 기준일)"""
+    from collections import Counter
+    lasts = [v['d'][-1] for k, v in out.items() if not k.startswith('^') and v['d']]
+    return Counter(lasts).most_common(1)[0][0] if lasts else None
+
+
+def _refresh_index(yf, out):
+    """지수가 종목보다 늦게 올라오는 경우(야후 지연)가 있어, 늦으면 지수만 다시 받아 붙인다."""
+    asof = _stock_asof(out)
+    if not asof:
+        return
+    for t in ('^KQ11', '^KS11'):
+        cur = out.get(t)
+        if cur and cur['d'] and cur['d'][-1] >= asof:
+            continue
+        try:
+            h = yf.Ticker(t).history(period='1mo', auto_adjust=True)['Close'].dropna()
+        except Exception as e:
+            log('index refetch fail', t, e); continue
+        add = [(x.strftime('%Y-%m-%d'), round(float(v), 2)) for x, v in zip(h.index, h.values)]
+        add = [(d, c) for d, c in add if d <= asof and (not cur or not cur['d'] or d > cur['d'][-1])]
+        if cur is None:
+            cur = out[t] = {'d': [], 'c': []}
+        for d, c in add:
+            cur['d'].append(d); cur['c'].append(c)
+        log('index refetch', t, 'last', cur['d'][-1] if cur['d'] else None, 'stocks', asof)
 
 
 # ------------------------------------------------------------------ disclosures
