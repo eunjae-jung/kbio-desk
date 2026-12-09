@@ -26,9 +26,6 @@ jobs:
   update:
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
     env:
       DART_API_KEY: ${{ secrets.DART_API_KEY }}
       TZ: Asia/Seoul
@@ -77,8 +74,17 @@ jobs:
           git pull --rebase -X theirs origin main
           git push
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
+
+  # 업로드와 배포를 같은 job에서 하면 deploy-pages가 방금 올린 아티팩트를 못 찾는 문제가 있어 job을 나눔
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
