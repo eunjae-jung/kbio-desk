@@ -630,7 +630,7 @@ function rFund(){
   let xs=rows.filter(r=>(!q||r.n.toLowerCase().includes(q)||r.c.includes(q))&&(!wonly||WL.has(r.n))&&(!frun||(r.run!=null&&r.run<frun))&&(fflt==='all'||fflt==='p3f'||(fflt==='op'&&r.op>0)||(fflt==='rf'&&r.refi>0)||(fflt==='lb'&&r.tags.some(t=>t.startsWith('관리종목')))||(fflt==='ov'&&OV[r.c]))&&(fflt!=='p3f'||P3BY[r.c]));
   const V={run:r=>r.run==null?9999:Math.min(Math.round(r.run),60),short:r=>r.short||0,refi:r=>r.refi||0,ovh:r=>(OV[r.c]||{}).dil||0,mc:r=>r.mc||0};
   const cmp=(k,a,b)=>k==='n'?a.n.localeCompare(b.n,'ko'):V[k](a)-V[k](b);
-  xs.sort((a,b)=>{for(const o of fsort){const c=cmp(o.k,a,b)*FSK[o.k][2]*o.d;if(c)return c}return a.n.localeCompare(b.n,'ko')});
+  xs.sort((a,b)=>{for(const o of fsort){const c=cmp(o.k,a,b)*FSK[o.k][2]*o.d;if(c)return c}return (b.short||0)-(a.short||0)||a.n.localeCompare(b.n,'ko')});
   $('ftab').innerHTML='<tr><th>종목</th><th>런웨이<div class="sm">영업자금·LTM 기준</div></th><th class="hide-s">CB 차환 수요</th><th>12개월 부족<div class="sm">운영+차환</div></th><th>오버행<div class="sm">잔액 · 희석률</div></th><th class="hide-s">시총</th></tr>'+xs.slice(0,150).map(r=>{const o=fopen.has(r.c);const tg=r.tags.map(t=>`<span class="badge" style="border-color:${TAGC[t]};color:${TAGC[t]}">${esc(t)}</span>`).join(' ');
     const cbcell=r.cbc?(r.refi?`<b>${eok(r.refi)}</b><div class="sm">${r.ratio!=null?'주가/전환가 '+r.ratio+'%':'전환가 미확인'}</div>`:'<span class="sm">–</span>'):'<span class="sm">–</span>';
     const sh=r.short?`<b>${eok(r.short)}</b><div class="sm">${eok(r.op)} + ${eok(r.refi)}</div>`:'<span class="sm">부족 없음</span>';
