@@ -37,6 +37,7 @@ def prices():
             out[t] = {'d': [x.strftime('%Y-%m-%d') for x in s.index], 'c': [round(float(v), 2) for v in s.values]}
     _drop_intraday(out)
     _refresh_index(yf, out)
+    _naver_fill(out)
     save(p(RAW, 'prices.json'), out)
     # 발행주식수: 주 1회 (월요일) 또는 없을 때
     sh = load(p(RAW, 'shares.json'), {})
@@ -89,6 +90,53 @@ def _refresh_index(yf, out):
         for d, c in add:
             cur['d'].append(d); cur['c'].append(c)
         log('index refetch', t, 'last', cur['d'][-1] if cur['d'] else None, 'stocks', asof)
+
+
+NAVER_IDX = {'^KQ11': 'KOSDAQ', '^KS11': 'KOSPI'}
+
+
+def _naver_daily(sym, count=60):
+    """네이버 일봉(종가) — 야후에 빠진 날짜를 메우는 용도"""
+    import re
+    import urllib.request
+    url = f'https://fchart.stock.naver.com/sise.nhn?symbol={sym}&timeframe=day&count={count}&requestType=0'
+    req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+    txt = urllib.request.urlopen(req, timeout=15).read().decode('euc-kr', 'ignore')
+    rows = re.findall(r'data="(\d{8})\|[^|]*\|[^|]*\|[^|]*\|([\d.]+)\|', txt)
+    return [(f'{d[:4]}-{d[4:6]}-{d[6:]}', float(c)) for d, c in rows]
+
+
+def _naver_fill(out, window=40):
+    """야후 일봉이 빠지거나 늦은 종목·지수(신규상장주, 지수 지연)를 네이버 일봉으로 메운다.
+    기준: 종목 다수의 최근 window개 거래일 중 하나라도 없으면 보충. 기준일(asof) 이후 값은 넣지 않음."""
+    from collections import Counter
+    asof = _stock_asof(out)
+    if not asof:
+        return
+    days = Counter(d for k, v in out.items() if not k.startswith('^') for d in v['d'][-window:])
+    n = sum(1 for k in out if not k.startswith('^'))
+    ref = sorted(d for d, c in days.items() if c >= n * 0.5 and d <= asof)[-window:]
+    if not ref:
+        return
+    targets = [t for t in [tick(u) for u in U] + list(NAVER_IDX) if not out.get(t) or not set(ref) <= set(out[t]['d'])]
+    filled = []
+    for t in targets:
+        sym = NAVER_IDX.get(t) or t.split('.')[0]
+        try:
+            rows = _naver_daily(sym)
+        except Exception as e:
+            log('naver fail', t, e); continue
+        cur = out.setdefault(t, {'d': [], 'c': []})
+        m = dict(zip(cur['d'], cur['c']))
+        new = {d: c for d, c in rows if d <= asof and d not in m}
+        if not new:
+            continue
+        m.update(new)
+        ds = sorted(m)
+        cur['d'], cur['c'] = ds, [m[d] for d in ds]
+        filled.append((t, len(new)))
+    if targets:
+        log('naver fill', len(targets), 'targets', filled[:10])
 
 
 # ------------------------------------------------------------------ disclosures
