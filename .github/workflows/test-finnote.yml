@@ -15,6 +15,17 @@ jobs:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
         run: |
           pip install -q -r requirements.txt 2>/dev/null || true
+          cd scripts && python - <<'PY'
+          import finnote as F, re
+          for r in ('20261116001987', '20261113001489'):
+              ts = F.api_text(r)
+              print('DOC', r, [len(t) for t in ts])
+              for t in ts:
+                  for m in re.finditer(r'공정가치\S{0,12}\s*금융\s*자산\S{0,4}\s*(?:의)?\s*\S{0,6}\s*(?:구성|내역)', t):
+                      print('SNIP', repr(t[m.start()-60:m.start()+500]))
+                  print('HEADS', [h.group(0)[:60] for h in F.HEAD.finditer(t)][:5])
+          PY
+          cd ..
           timeout 1500 python scripts/finnote.py || true
           python - <<'PY'
           import json, collections
