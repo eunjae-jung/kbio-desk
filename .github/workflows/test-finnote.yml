@@ -16,14 +16,17 @@ jobs:
         run: |
           pip install -q -r requirements.txt 2>/dev/null || true
           cd scripts && python - <<'PY'
-          import finnote as F, re
-          for r in ('20261116001987', '20261113001489'):
+          import finnote as F, json
+          fin = json.load(open('../data/raw/fin.json'))
+          U = {u['code']: u for u in F.universe()}
+          for code, r in (('358570', '20261116001987'),):
+              f = fin[U[code]['corp']]
+              c, nc = F.bs_fvpl(f['cur']); print('BS', f.get('fs'), f.get('period'), c, nc)
               ts = F.api_text(r)
-              print('DOC', r, [len(t) for t in ts])
               for t in ts:
-                  for m in re.finditer(r'공정가치\S{0,12}\s*금융\s*자산\S{0,4}\s*(?:의)?\s*\S{0,6}\s*(?:구성|내역)', t):
-                      print('SNIP', repr(t[m.start()-60:m.start()+500]))
-                  print('HEADS', [h.group(0)[:60] for h in F.HEAD.finditer(t)][:5])
+                  for h in F.HEAD.finditer(t):
+                      print('H', repr(h.group(0)[:90]), F.parse_table(t[h.end():h.end() + 3000]))
+              print('RES', F.fvpl_note(r, f.get('fs'), c, nc))
           PY
           cd ..
           timeout 1500 python scripts/finnote.py || true
