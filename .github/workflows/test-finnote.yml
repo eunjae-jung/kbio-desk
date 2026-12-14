@@ -15,20 +15,6 @@ jobs:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
         run: |
           pip install -q -r requirements.txt 2>/dev/null || true
-          cd scripts && python - <<'PY'
-          import finnote as F, json
-          fin = json.load(open('../data/raw/fin.json'))
-          U = {u['code']: u for u in F.universe()}
-          for code, r in (('358570', '20261116001987'),):
-              f = fin[U[code]['corp']]
-              c, nc = F.bs_fvpl(f['cur']); print('BS', f.get('fs'), f.get('period'), c, nc)
-              ts = F.api_text(r)
-              for t in ts:
-                  for h in F.HEAD.finditer(t):
-                      print('H', repr(h.group(0)[:90]), F.parse_table(t[h.end():h.end() + 3000]))
-              print('RES', F.fvpl_note(r, f.get('fs'), c, nc))
-          PY
-          cd ..
           timeout 1500 python scripts/finnote.py || true
           python - <<'PY'
           import json, collections
@@ -41,10 +27,22 @@ jobs:
                   print('OK', k, round(f['liq']/1e8), round(f['tot']/1e8), round(f['nc']/1e8), f['items'][:6])
           for k, v in s.items():
               if v['fv'].get('why') == '표 인식 실패':
-                  print('FAIL', k, round(v['fv']['nc']/1e8))
+                  print('FAIL', k, round(v['fv']['nc']/1e8), round(v['fv']['c']/1e8))
               if v.get('ms'):
                   print('MS', k, v['ms'])
           PY
+          cd scripts && python - <<'PY'
+          import finnote as F, json, re
+          s = json.load(open('../data/raw/finnote.json'))
+          bad = [(k, v['fv']) for k, v in s.items() if v['fv'].get('why') == '표 인식 실패'][:40]
+          for k, f in bad:
+              for t in F.api_text(f['r']):
+                  ms = list(re.finditer(r'(?:당기손익|공정가치)[^.]{0,80}?금융\s*자산[^.]{0,80}?(?:구성|내역|내용|다음)', t))
+                  print('SN', k, round(f['nc']/1e8), len(ms))
+                  for m in ms[:3]:
+                      print('   ', repr(t[m.start():m.start()+420]))
+          PY
+          cd ..
           python scripts/build.py >/dev/null 2>&1 || python scripts/build.py
           python - <<'PY'
           import json

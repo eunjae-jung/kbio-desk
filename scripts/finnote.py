@@ -65,6 +65,9 @@ def parse_table(seg):
     u = re.search(r'단위\s*:\s*(백만원|천원|원)', seg)
     k = {'백만원': 1e6, '천원': 1e3}.get(u.group(1) if u else '원', 1)
     body = seg[u.end():] if u else seg
+    e = re.search(r'다음과\s*같습니다|\(\d+\)\s|\s\d{1,2}\.\s+[가-힣]|\(주\d?\)\s*[가-힣]', body)
+    if e:
+        body = body[:e.start()]  # 표 끝(다음 문단·주석)에서 자름
     first = ROW.search(body)
     if not first:
         return None
@@ -75,6 +78,10 @@ def parse_table(seg):
     for m in ROW.finditer(body):
         lab = re.sub(r'\s+', '', m.group(1))
         lab = re.sub(r'^[^가-힣A-Za-z]+', '', lab)
+        vals = [n(x) for x in m.group(2).split()]
+        if re.fullmatch(r'(합계|계|총계|소계)', lab):
+            total_row = (vals[2] if (split and hastot and len(vals) >= 3) else (sum(vals[:2]) if split else vals[0])) * k
+            break
         while True:
             l2 = re.sub(r'^[()]*(구분|당분기말|당반기말|당기말|전기말|전분기말|전반기말|당분기|전분기|당기|전기|유동|비유동|합계|장부금액|공정가치)', '', lab)
             if l2 == lab:
