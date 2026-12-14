@@ -20,6 +20,7 @@ IPO_OV = load(p(CFG, 'ipo_overrides.json'), {})
 KDR = {'코오롱티슈진': 5}
 OVM = load(p(CFG, 'overhang_manual.json'), {'rows': [], 'fix': {}})
 CBB = load(p(RAW, 'cbbal.json'), {})
+FNOTE = load(p(RAW, 'finnote.json'), {})  # 주석 기반 비유동 FVPL 중 채권·펀드류, 분기 후 기술료 수령 (scripts/finnote.py)
 LKU = load(p(RAW, 'lockup.json'), {})  # IPO 의무보유 물량 (scripts/lockup.py)  # 정기보고서 미상환 CB·BW 잔액 (scripts/cbbal.py)  # 보통주 1주 = KDR 5주
 
 MINOR = re.compile(r'분기보고서|반기보고서|사업보고서|기업설명회|대량보유|소유상황|소유주식|대규모기업집단|공정거래|지급수단|지속가능|권리락|매매거래정지|본점|주식매수선택권|자기주식|기업지배구조|감사보고서|정정신고서제출요구|기타경영사항\(자율공시\)\(투자설명회')
@@ -217,6 +218,14 @@ def build_fund(asof, summ):
         px = sc.get('last'); sh_out = SH.get(u['code'])
         y, rc = f['period']; cur = f['cur']
         cash, ext, litems = liquidity(cur)
+        fn = FNOTE.get(u['code']) or {}
+        fv = fn.get('fv') or {}
+        if fv.get('ok') and fv.get('r') and fv.get('nc'):
+            add = max(0.0, min(fv['nc'], fv['liq'] - fv.get('c', 0)))  # 유동 FVPL 은 이미 현금성에 있음
+            if add >= 1e8:
+                cash += add; ext = max(0.0, ext - add)
+                litems.append(['C', '비유동 FVPL 중 채권·펀드(주석)', round(add / 1e8, 1)])
+        fvnote = '주석 확인' if fv.get('ok') else ('주석 미확인' if fv and not fv.get('skip') else None)
         o = rows_pick(cur, ('CF',), OCF_IDS, OCF_NM)
         fyp = f.get(f'fy{y - 1 if rc != "11011" else y}')
         ltm = None
@@ -261,6 +270,9 @@ def build_fund(asof, summ):
         raises = sorted([r for r in raises if r['d']], key=lambda r: r['d'], reverse=True)
         pend = f'{y}-{PEND[rc]}'
         post = sum((r['a'] or 0) for r in raises if r['d'] > pend and r['k'] in ('CB', 'BW', '유증')) / 1e8
+        ms = [x for x in (fn.get('ms') or []) if x['d'] > pend]
+        msa = sum(x['a'] for x in ms) / 1e8
+        post += msa
         mh = f.get('mh', [])
         tot = [num(r.get('trmend_posesn_stock_qota_rt')) for r in mh if r.get('nm') == '계' and str(r.get('stock_knd', '')).startswith('보통')]
         maj = tot[0] if tot else (sum(num(r.get('trmend_posesn_stock_qota_rt')) or 0 for r in mh if str(r.get('stock_knd', '')).startswith('보통')) or None)
@@ -377,7 +389,7 @@ def build_fund(asof, summ):
             tags.append('최대주주 지분 낮음')
         mc = sc.get('mc')
         rows.append({'n': u['name'], 'c': u['code'], 'i': u['sec'], 'mc': round(mc / 1e8) if mc else None, 'px': px,
-                     'period': f'{y}.{PEND[rc][:2]}', 'cash': round(cash / 1e8), 'post': round(post), 'ext': round(ext / 1e8), 'li': litems,
+                     'period': f'{y}.{PEND[rc][:2]}', 'cash': round(cash / 1e8), 'post': round(post), 'ms': round(msa), 'msl': [[x['d'], x['t'], round(x['a'] / 1e8), dart_url(x['r'])] for x in ms], 'fvn': fvnote, 'ext': round(ext / 1e8), 'li': litems,
                      'burn': round(burn), 'burnA': round(burnA), 'basis': basis,
                      'run': round(run, 1) if run is not None else None, 'runcb': round(runcb, 1) if runcb is not None else None,
                      'cbc': round(cbc), 'cbn': round(cbn), 'refi': round(refi), 'ratio': round(ratio * 100) if ratio else None,
