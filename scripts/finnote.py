@@ -20,7 +20,8 @@ FV = re.compile(r'공정가치|당기손익')
 LIQ = re.compile(r'채무상품|채무증권|수익증권|집합투자|펀드|MMF|국공채|국채|회사채|금융채|채권|전자단기|기업어음|CP|ELS|DLS|ELB|DLB|파생결합|신탁|RP|환매조건|발행어음|예금|금융상품|단기매매|저축성', re.I)
 EQ = re.compile(r'지분|주식|출자|조합|우선주|전환사채|신주인수권|교환사채|보험|파생상품|비상장|상장')
 PERIOD_MM = {'11013': '03', '11012': '06', '11014': '09', '11011': '12'}
-HEAD = re.compile(r'당기손익\s*-?\s*공정가치\s*(?:로\s*)?(?:측정\s*)?(?:측정\s*)?금융\s*자산[^.]{0,60}?(?:구성|내역|내용)[^.]{0,40}?(?:같습니다|같음)')
+HEAD = re.compile(r'(?:당기손익|공정가치)[^.]{0,40}?금융\s*(?:자산|상품)[^.]{0,60}?(?:구성\s*내역|구성\s*내용|내역|구성|내용|에\s*대한\s*공시)(?:[^.]{0,30}?(?:같습니다|같음))?')
+HEAD_NO = re.compile(r'변동|위험|분류하였|서열|평가손익|약정|기타포괄손익-공정가치측정금융자산\s*구성')
 NUMTOK = r'\(?-?[\d,]+\)?|-'
 ROW = re.compile(r'([가-힣A-Za-z()·&/\s\-]{2,40}?)\s+((?:' + NUMTOK + r')(?:\s+(?:' + NUMTOK + r'))*)(?=\s|$)')
 MS = re.compile(r'(마일스톤|기술료|계약금|선급금|선급기술료|업프론트|upfront).{0,30}수령(?!\s*예정)(?!예정)|수령.{0,10}(마일스톤|기술료)', re.I)
@@ -63,6 +64,8 @@ def bs_fvpl(rows):
 def parse_table(seg):
     """FVPL 구성 표 → (채권·펀드류, 합계, 항목들) 원 단위. 실패하면 None."""
     u = re.search(r'단위\s*:\s*(백만원|천원|원)', seg)
+    if not u or u.start() > 400:
+        return None
     k = {'백만원': 1e6, '천원': 1e3}.get(u.group(1) if u else '원', 1)
     body = seg[u.end():] if u else seg
     e = re.search(r'다음과\s*같습니다|\(\d+\)\s|\s\d{1,2}\.\s+[가-힣]|\(주\d?\)\s*[가-힣]', body)
@@ -163,7 +166,7 @@ def fvpl_note(rcp, fs, c, nc):
         return {'ok': False, 'why': '원문 접속 실패'}
     for t in ts:
         for h in HEAD.finditer(t):
-            if '변동' in h.group(0):
+            if HEAD_NO.search(h.group(0)):
                 continue
             seg = t[h.end():h.end() + 3000]
             r = parse_table(seg)
