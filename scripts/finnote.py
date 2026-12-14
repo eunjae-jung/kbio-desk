@@ -18,7 +18,7 @@ from pipeline import NODE
 MIN_NC = 20e8  # 비유동 FVPL 이 이 이상인 회사만 주석을 읽는다
 FV = re.compile(r'공정가치|당기손익')
 LIQ = re.compile(r'채무상품|채무증권|수익증권|집합투자|펀드|MMF|국공채|국채|회사채|금융채|채권|전자단기|기업어음|CP|ELS|DLS|ELB|DLB|파생결합|신탁|RP|환매조건|발행어음|예금|금융상품|단기매매|저축성', re.I)
-EQ = re.compile(r'지분|주식|출자|조합|우선주|전환사채|신주인수권|교환사채|보험|파생상품|비상장|상장')
+EQ = re.compile(r'지분|주식|출자|조합|우선주|전환사채|신주인수권|교환사채|보험|파생상품|비상장|상장|복합|기타포괄|전환어음|매출채권|미수|현금및')
 PERIOD_MM = {'11013': '03', '11012': '06', '11014': '09', '11011': '12'}
 HEAD = re.compile(r'(?:당기손익|공정가치)[^.]{0,40}?금융\s*(?:자산|상품)[^.]{0,60}?(?:구성\s*내역|구성\s*내용|내역|구성|내용|에\s*대한\s*공시)(?:[^.]{0,30}?(?:같습니다|같음))?')
 HEAD_NO = re.compile(r'변동|위험|분류하였|서열|평가손익|약정|기타포괄손익-공정가치측정금융자산\s*구성')
@@ -77,7 +77,7 @@ def parse_table(seg):
     head = body[:first.start()] + first.group(1)
     split = '유동' in head and '비유동' in head
     hastot = bool(re.search(r'합\s*계|소\s*계', head))
-    liq = tot = 0.0; items = []; total_row = None
+    liq = tot = 0.0; items = []; total_row = None; seen = set()
     for m in ROW.finditer(body):
         lab = re.sub(r'\s+', '', m.group(1))
         lab = re.sub(r'^[^가-힣A-Za-z]+', '', lab)
@@ -100,6 +100,9 @@ def parse_table(seg):
             break
         if not lab or re.search(r'단위|당분기|전기|당기|반기', lab) and not re.search(r'[가-힣]{2,}상품|증권|펀드|채', lab):
             continue
+        if lab in seen:
+            break  # 같은 항목이 다시 나오면 전기 표가 이어진 것
+        seen.add(lab)
         v *= k
         good = bool(LIQ.search(lab)) and not EQ.search(lab)
         if good:
