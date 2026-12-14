@@ -21,6 +21,7 @@ LIQ = re.compile(r'채무상품|채무증권|수익증권|집합투자|펀드|MM
 EQ = re.compile(r'지분|주식|출자|조합|우선주|전환사채|신주인수권|교환사채|보험|파생상품|비상장|상장|복합|기타포괄|전환어음|매출채권|미수|현금및')
 PERIOD_MM = {'11013': '03', '11012': '06', '11014': '09', '11011': '12'}
 HEAD = re.compile(r'(?:당기손익|공정가치)[^.]{0,40}?금융\s*(?:자산|상품)[^.]{0,60}?(?:구성\s*내역|구성\s*내용|내역|구성|내용|에\s*대한\s*공시)(?:[^.]{0,30}?(?:같습니다|같음))?')
+BAD = re.compile(r'금융수익|금융원가|이자수익|이자비용|매출채권|손실충당금|현금및현금성|기타금융자산|범주합계|누적')
 HEAD_NO = re.compile(r'변동|위험|분류하였|서열|평가손익|약정|기타포괄손익-공정가치측정금융자산\s*구성')
 NUMTOK = r'\(?-?[\d,]+\)?|-'
 ROW = re.compile(r'([가-힣A-Za-z()·&/\s\-]{2,40}?)\s+((?:' + NUMTOK + r')(?:\s+(?:' + NUMTOK + r'))*)(?=\s|$)')
@@ -68,12 +69,15 @@ def parse_table(seg):
         return None
     k = {'백만원': 1e6, '천원': 1e3}.get(u.group(1) if u else '원', 1)
     body = seg[u.end():] if u else seg
-    e = re.search(r'다음과\s*같습니다|\(\d+\)\s|\s\d{1,2}\.\s+[가-힣]|\(주\d?\)\s*[가-힣]', body)
+    e = re.search(r'\(\s*단위|다음과\s*같습니다|\(\d+\)\s|\s\d{1,2}\.\s+[가-힣]|\(주\d?\)\s*[가-힣]', body)
     if e:
         body = body[:e.start()]  # 표 끝(다음 문단·주석)에서 자름
     first = ROW.search(body)
     if not first:
         return None
+    pe = re.search(r'전기말|전분기말|전반기말|\(전기\)|\(전분기\)', body[first.end():])
+    if pe:
+        body = body[:first.end() + pe.start()]  # 아래에 이어지는 전기 표는 버림
     head = body[:first.start()] + first.group(1)
     split = '유동' in head and '비유동' in head
     hastot = bool(re.search(r'합\s*계|소\s*계', head))
@@ -82,7 +86,9 @@ def parse_table(seg):
         lab = re.sub(r'\s+', '', m.group(1))
         lab = re.sub(r'^[^가-힣A-Za-z]+', '', lab)
         vals = [n(x) for x in m.group(2).split()]
-        if re.fullmatch(r'(합계|계|총계|소계)', lab):
+        if re.fullmatch(r'소계', lab):
+            continue
+        if re.fullmatch(r'(합계|계|총계)', lab):
             total_row = (vals[2] if (split and hastot and len(vals) >= 3) else (sum(vals[:2]) if split else vals[0])) * k
             break
         while True:
@@ -100,9 +106,6 @@ def parse_table(seg):
             break
         if not lab or re.search(r'단위|당분기|전기|당기|반기', lab) and not re.search(r'[가-힣]{2,}상품|증권|펀드|채', lab):
             continue
-        if lab in seen:
-            break  # 같은 항목이 다시 나오면 전기 표가 이어진 것
-        seen.add(lab)
         v *= k
         good = bool(LIQ.search(lab)) and not EQ.search(lab)
         if good:
@@ -111,9 +114,83 @@ def parse_table(seg):
         items.append([lab[:20], round(v / 1e8, 1), 'L' if good else 'X'])
         if len(items) > 25:
             break
+    if not items or any(BAD.search(x[0]) for x in items):
+        return None  # 금융수익·채권 등 다른 표를 읽은 것
+    return liq, (total_row if total_row else tot), items
+
+
+CAT = re.compile(r'비상장\s*주식|상장\s*주식|수익증권|채무증권|채무상품|지분증권|지분상품|펀드|보험상품|저축성\s*보험|변액보험|파생결합증권|파생상품자산|파생상품|출자금|MMF|복합금융상품|전환사채|신종자본증권|국공채|회사채|금융채|금융자산의\s*종류\s*합계|합\s*계')
+ROWLAB = re.compile(r'((?:유동|비유동)?\s*당기손익[^\d(]{0,30}?(?:금융\s*자산|금융상품)(?:\s*\((?:유동|비유동)\))?)\s+((?:' + NUMTOK + r')(?:\s+(?:' + NUMTOK + r'))*)')
+
+
+def parse_cols(seg, k):
+    """열 = 금융상품 종류, 행 = (유동/비유동) 당기손익인식금융자산 인 표(XBRL 양식)."""
+    end = re.search(r'전기말|전분기말|전반기말|\d+-\d+\.\s|\d+\.\s+[가-힣]|\(\s*단위', seg[20:])
+    body = seg[:end.start() + 20] if end else seg
+    r1 = ROWLAB.search(body)
+    if not r1:
+        return None
+    head = body[:r1.start()]
+    toks = [re.sub(r'\s+', '', m.group(0)) for m in CAT.finditer(head)]
+    if not toks or all(re.match('합계|금융자산의종류합계', t) for t in toks):
+        return None
+    cols = [t for t in toks if not re.match('합계|금융자산의종류합계', t)]  # 합계 열은 항상 마지막
+    if len(cols) < len(toks):
+        cols.append('합계')
+    liq = tot = 0.0; items = {}
+    for r in ROWLAB.finditer(body):
+        if '기타포괄' in r.group(1):
+            continue
+        vals = [n(x) for x in r.group(2).split()]
+        if len(vals) == len(cols):
+            pairs = list(zip(cols, vals))
+        elif len(vals) == len(cols) + 1:
+            pairs = list(zip(cols + ['합계'], vals))
+        else:
+            return None
+        for c, v in pairs:
+            if re.match('합계|금융자산의종류합계', c):
+                continue
+            v *= k
+            good = bool(LIQ.search(c)) and not EQ.search(c)
+            if good:
+                liq += v
+            tot += v
+            items[c] = items.get(c, 0) + v
     if not items:
         return None
-    return liq, (total_row if total_row else tot), items
+    return liq, tot, [[c, round(v / 1e8, 1), 'L' if (LIQ.search(c) and not EQ.search(c)) else 'X'] for c, v in items.items()]
+
+
+FVROW = re.compile(r'((?:유동|비유동)?\s*당기손익[^\d(]{0,30}?(?:금융\s*자산|금융상품)(?:\s*\((?:유동|비유동)\))?)\s+((?:' + NUMTOK + r')(?:\s+(?:' + NUMTOK + r')){3})(?=\s|$)')
+
+
+def parse_levels(seg, k):
+    """공정가치 서열체계 표(수준1·2·3) → 수준2 금액을 채권·펀드류로 추정. 분류 주석이 없을 때만 쓰는 대안."""
+    end = re.search(r'전기말|전분기말|\(전기\)|\d+\.\d\s|\(\d\)\s|\(\s*단위', seg[30:])
+    body = seg[:end.start() + 30] if end else seg
+    r1 = FVROW.search(body)
+    if not r1:
+        return None
+    head = re.sub(r'\s+', '', body[:r1.start()])
+    if '수준1' not in head or '수준2' not in head:
+        return None
+    tot_first = head.find('공정가치수준1') >= 0 or (head.find('합계') >= 0 and head.find('합계') < head.find('수준1'))
+    l2 = tot = 0.0
+    for r in FVROW.finditer(body):
+        if '기타포괄' in r.group(1):
+            continue
+        v = [n(x) for x in r.group(2).split()][:4]
+        if tot_first:
+            t, a, b, c = v
+        else:
+            a, b, c, t = v
+        if abs((a + b + c) - t) > max(2, abs(t) * 0.01):
+            return None
+        l2 += b * k; tot += t * k
+    if tot <= 0:
+        return None
+    return l2, tot, [['수준2(채권·펀드 추정)', round(l2 / 1e8, 1), 'L'], ['수준1·3', round((tot - l2) / 1e8, 1), 'X']]
 
 
 def get(url, tries=6):
@@ -180,6 +257,38 @@ def fvpl_note(rcp, fs, c, nc):
                 continue  # 다른 표(변동내역 등)이거나 열을 잘못 읽음
             liq = min(liq, tot)
             return {'ok': True, 'liq': liq, 'tot': tot, 'items': items}
+    for t in ts:  # 2차: 열 방향(XBRL) 표
+        for u in re.finditer(r'단위\s*:\s*(백만원|천원|원)\s*\)', t):
+            k = {'백만원': 1e6, '천원': 1e3}.get(u.group(1), 1)
+            r = parse_cols(t[u.end():u.end() + 1500], k)
+            if not r:
+                continue
+            liq, tot, items = r
+            if tot <= 0 or abs(tot / total_bs - 1) > 0.1:
+                continue
+            return {'ok': True, 'liq': min(liq, tot), 'tot': tot, 'items': items}
+    for t in ts:  # 3차: 제목 문장 없이 'FVPL (단위: 천원)' 으로 시작하는 표
+        for u in re.finditer(r'\(\s*단위\s*:\s*(?:백만원|천원|원)\s*\)', t):
+            pre = t[max(0, u.start() - 100):u.start()]
+            if not re.search(r'당기손익[^.]{0,40}금융\s*(?:자산|상품)', pre) or HEAD_NO.search(pre) or '수준' in pre:
+                continue
+            r = parse_table(t[u.start():u.start() + 3000])
+            if not r:
+                continue
+            liq, tot, items = r
+            if tot <= 0 or abs(tot / total_bs - 1) > 0.1:
+                continue
+            return {'ok': True, 'liq': min(liq, tot), 'tot': tot, 'items': items}
+    for t in ts:  # 4차: 서열체계 표의 수준2 (추정)
+        for u in re.finditer(r'단위\s*:\s*(백만원|천원|원)\s*\)', t):
+            k = {'백만원': 1e6, '천원': 1e3}.get(u.group(1), 1)
+            r = parse_levels(t[u.end():u.end() + 1500], k)
+            if not r:
+                continue
+            liq, tot, items = r
+            if abs(tot / total_bs - 1) > 0.1:
+                continue
+            return {'ok': True, 'liq': min(liq, tot), 'tot': tot, 'items': items, 'est': '수준2'}
     return {'ok': False, 'why': '표 인식 실패'}
 
 

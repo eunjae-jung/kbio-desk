@@ -224,7 +224,7 @@ def build_fund(asof, summ):
             add = max(0.0, min(fv['nc'], fv['liq'] - fv.get('c', 0)))  # 유동 FVPL 은 이미 현금성에 있음
             if add >= 1e8:
                 cash += add; ext = max(0.0, ext - add)
-                litems.append(['C', '비유동 FVPL 중 채권·펀드(주석)', round(add / 1e8, 1)])
+                litems.append(['C', '비유동 FVPL 중 채권·펀드(주석' + (', 공정가치 수준2 기준 추정' if fv.get('est') else '') + ')', round(add / 1e8, 1)])
         fvnote = '주석 확인' if fv.get('ok') else ('주석 미확인' if fv and not fv.get('skip') else None)
         o = rows_pick(cur, ('CF',), OCF_IDS, OCF_NM)
         fyp = f.get(f'fy{y - 1 if rc != "11011" else y}')
