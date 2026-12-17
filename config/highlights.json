@@ -1,61 +1,67 @@
 {
- "date": "2026-12-17",
+ "date": "2026-12-18",
  "news": [
   {
+   "co": "HK이노엔",
+   "title": "HK이노엔, 유럽 47개국에 케이캡 기술수출…7천600억원 규모",
+   "url": "https://www.yna.co.kr/view/AKR20261217186300017",
+   "why": "이탈리아 메나리니에 유럽 47개국 권리 이전, 최대 5.295억유로(공시 환산 7,631억원)이며 전액 단계별 마일스톤, 로열티는 별도"
+  },
+  {
+   "co": "지투지바이오",
+   "title": "지투지바이오, 장기지속형 치매치료제 유럽 기술수출…최대 1326억",
+   "url": "https://pharm.edaily.co.kr/News/Read?newsId=03224246645679504",
+   "why": "오스트리아 G.L. Pharma에 GB-5001 유럽 라이선스, 최대 9,200만유로. 상업화 후 순이익 40:60 배분, 제품은 지투지바이오가 독점 공급"
+  },
+  {
    "co": "한미약품",
-   "title": "한미약품 \"투스페티닙 3제 병용, 백혈병 임상서 완전관해율 79.4%\"",
-   "url": "https://www.mt.co.kr/thebio/2026/12/16/2026121610110568753",
-   "why": "ASH 포스터: 신규 진단 AML 34명, 전체반응률 82.4%, 복합완전관해율 79.4%, FLT3 변이 10명 전원 복합완전관해"
+   "title": "한미약품 새 대표에 최인영…28년 '한미맨' 신약통(종합)",
+   "url": "https://www.yna.co.kr/view/AKR20261217143700017",
+   "why": "12/17 이사회에서 황상연 대표 해임안 가결, 최인영 부사장 신임 대표 선임(대표이사 변경 공시)"
   },
   {
-   "co": "메지온",
-   "title": "메지온, 46억원 규모의 CB 재매각",
-   "url": "https://www.edaily.co.kr/News/Read?mediaCodeNo=257&newsId=04447686645679176",
-   "why": "자기 CB 4회 권면 42억원(62억원)·5회 권면 4억원(5.9억원) 재매각, 전환가 39,284원"
+   "co": "퓨쳐켐",
+   "title": "퓨쳐켐, 전립선암 치료제 美 2a상 CSR 확보…기술수출 협상 속도",
+   "url": "https://pharm.edaily.co.kr/News/Read?newsID=03237366645679504",
+   "why": "루도타다이펩 미국 2a상 결과보고서: ORR 38.89%(7/18명), PSA 50% 반응률 58.82%, PSMA PET 반응률 63.64%(7/11명)"
   },
   {
-   "co": "HLB펩",
-   "title": "HLB펩, 120억 제3자배정 유상증자",
-   "url": "https://www.yna.co.kr/view/AKR20261216162500008",
-   "why": "주당 3,086원에 388만8,528주, HLB 계열 6곳 배정, 1년 보호예수. 같은 날 3회 CB 권면 60억원 만기 전 취득 결정"
-  },
-  {
-   "co": "휴젤",
-   "title": "휴젤, 美 LRM과 재생 에스테틱 협력…'아리에센스' 내년 국내 출시",
-   "url": "https://www.news1.kr/bio/pharmaceutical-bio/6388243",
-   "why": "아리에센스 국내 독점 상업화권 확보(2027년 출시 목표), 미국 2상 중인 눈 밑 꺼짐 주사제 국내 사업화 추진. 조건 비공개"
+   "co": "HLB",
+   "title": "Elevar Therapeutics Announces LYRFIGTU (lirafugratinib) Is Now Commercially Available in the U.S. for Patients With Previously Treated FGFR2-Altered Cholangiocarcinoma",
+   "url": "https://www.globenewswire.com/news-release/2026/12/17/3423705/0/en/elevar-therapeutics-announces-lyrfigtu-lirafugratinib-is-now-commercially-available-in-the-u-s-for-patients-with-previously-treated-fgfr2-altered-cholangiocarcinoma.html",
+   "why": "자회사 엘레바가 담관암 신약 리픽투 미국 상업 출시 발표(9/23 FDA 승인), 전문약국 네트워크 공급 시작"
   }
  ],
  "disc": [
   {
-   "co": "진원생명과학",
-   "title": "투자판단관련주요경영사항(유가증권시장 상장공시위원회 심의 결과(상장폐지 결정) 통지 수령)",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261217800003",
-   "why": "이의신청 심의 결과 상장폐지 결정. 예고 12/17~21, 정리매매 12/22~2027/1/4, 상장폐지일 1/5. 회사는 효력정지 가처분 등 검토"
+   "co": "HK이노엔",
+   "title": "투자판단관련주요경영사항(케이캡(tegoprazan) 유럽 기술수출 계약 체결)",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261217900104",
+   "why": "메나리니, 유럽 47개국. 최대 529,500,000유로(약 7,631억원)이며 전액 단계별 마일스톤, 국가별 발매 후 20년"
   },
   {
-   "co": "삼성바이오로직스",
-   "title": "[기재정정]단일판매ㆍ공급계약체결",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261216801930",
-   "why": "아시아 제약사 CMO 계약금액 1,191억원→1,986억원(USD 1억4,823만), 매출 대비 5.37%, 계약기간 ~2028/12/31"
+   "co": "지투지바이오",
+   "title": "투자판단관련주요경영사항(장기지속형 치매치료제(donepezil) GB5001의 유럽 라이선스 계약체결)",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261217900259",
+   "why": "G.L. Pharma, 최대 EUR 92,000,000(약 1,326억원)이며 선급·개발·판매 마일스톤, 최초 판매 후 10년"
   },
   {
-   "co": "HLB펩",
+   "co": "한미약품",
+   "title": "대표이사(대표집행임원)변경(안내공시)",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261217800351",
+   "why": "황상연 대표 해임(사내이사 유지), 최인영 신임 대표"
+  },
+  {
+   "co": "퓨쳐켐",
+   "title": "투자판단관련주요경영사항(임상시험결과)",
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261217900271",
+   "why": "[177Lu]루도타다이펩 미국 2a상 CSR 수령. 1차 지표 ORR 38.89%(7/18명, CR 5·PR 2), DCR 83.33%, SAE 40%(8명)"
+  },
+  {
+   "co": "폴라리스AI파마",
    "title": "주요사항보고서(유상증자결정)",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261216000393",
-   "why": "제3자배정 약 120억원(3,888,528주×3,086원), 납입 12/24, 신주 상장 1/29. 3회 CB 권면 60억원 만기 전 취득(12/22)도 결정"
-  },
-  {
-   "co": "메지온",
-   "title": "주요사항보고서(자기전환사채매도결정)",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261216000426",
-   "why": "4회 CB 권면 42억원 62.04억원에 매도(5회 4억원은 5.91억원, 20261216000436). 전환 시 합계 117,095주"
-  },
-  {
-   "co": "셀리드",
-   "title": "기타시장안내(추가상장 유예 관련 안내)",
-   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261216901856",
-   "why": "제3자배정 신주 1,102,973주(상장예정 12/21) 추가상장 유예. 신주발행무효 소송 제기(11/9 공시) 때문"
+   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261217000589",
+   "why": "최대주주 폴라리스오피스 등 3곳에 3자배정 약 75억원(1,716,640주×4,369원), 차입금 상환용. 납입 12/28, 1년 보호예수"
   }
  ]
 }
