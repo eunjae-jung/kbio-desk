@@ -159,11 +159,12 @@
  },
  {
   "when": "2026-12",
-  "day": "이달",
+  "day": "12/17",
   "co": "HLB",
   "title": "담관암 신약 리픽투 미국 출시",
-  "desc": "9/23 FDA 승인. 12월 미국 출시 예정(자회사 엘레바) 보도",
-  "status": "추정"
+  "desc": "9/23 FDA 승인. 12/17(미국 현지) 자회사 엘레바가 미국 상업 출시를 발표했다. 승인된 전문약국 네트워크에 재고를 공급해 처방에 대응한다(엘레바 GlobeNewswire 보도자료)",
+  "status": "완료",
+  "url": "https://www.globenewswire.com/news-release/2026/12/17/3423705/0/en/elevar-therapeutics-announces-lyrfigtu-lirafugratinib-is-now-commercially-available-in-the-u-s-for-patients-with-previously-treated-fgfr2-altered-cholangiocarcinoma.html"
  },
  {
   "when": "시점 미정",
@@ -262,5 +263,14 @@
   "desc": "12/16 이사회 결의. 의결권 기준일 2027/1/1, 안건은 비상근 감사(김나연) 신규 선임 1건. 전자투표 병행. 메드팩토는 3상 펀드 확정 후보(백토서팁)",
   "status": "예고",
   "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261216900742"
+ },
+ {
+  "when": "2027-02",
+  "day": "2/26",
+  "co": "코오롱티슈진",
+  "title": "최대주주 ㈜코오롱 1,000억원 교환사채(EB) 발행",
+  "desc": "교환대상 코오롱티슈진 KDR 11,453,441주(㈜코오롱 보유분), 교환가 8,731원, 교환청구기간 2027/3/2~2032/1/26, 만기 2032/2/26. ㈜코오롱 12/9 EB 발행결정, 12/11 인수계약, 12/17 거래계획보고서 제출. 같은 날 3회 CB 1차 풋 조기상환일",
+  "status": "예고",
+  "url": "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261217000590"
  }
 ]
