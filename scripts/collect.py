@@ -295,6 +295,12 @@ def fin_one(u):
     end = t.strftime('%Y%m%d')
     for ep, key in (('cvbdIsDecsn', 'cb'), ('bdwtIsDecsn', 'bw'), ('piicDecsn', 'ri')):
         d[key] = api(ep, corp_code=corp, bgn_de=bgn, end_de=end).get('list', []) or []
+    # 유무상증자결정은 별도 API. 유상 부분 필드가 piic_ 로 시작하므로 접두어를 떼어 유상증자(ri)와 같은 모양으로 합친다
+    for x in api('pifricDecsn', corp_code=corp, bgn_de=bgn, end_de=end).get('list', []) or []:
+        y0 = {re.sub(r'^piic_', '', k): v for k, v in x.items()}
+        y0['mixed'] = True
+        if x.get('rcept_no') not in {r.get('rcept_no') for r in d['ri']}:
+            d['ri'].append(y0)
     if 'period' in d:
         y, rc = d['period']
         d['mh'] = api('hyslrSttus', corp_code=corp, bsns_year=str(y), reprt_code=rc).get('list', []) or []

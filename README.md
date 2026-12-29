@@ -11,6 +11,7 @@ GitHub Actions가 평일 아침(06:17 KST) 자동으로 데이터를 모아 GitH
 | `config/deals_manual.json` | 비상장사 포함 기술이전 딜(언론 기반, 수동 관리) |
 | `config/events.json` | 캘린더의 예정 이벤트(학회·임상 발표 등, 수동 관리) |
 | `config/an.json` | 기업분석 탭의 요약 문구 |
+| `config/burn_adj.json` | 연 소진에서 뺄 일회성 무형자산 취득 |
 | `config/ipo_overrides.json` | IPO 상장일 보정 |
 | `scripts/collect.py` | 수집: `prices` · `disclosures [--full]` · `news` · `fin` · `ipo` |
 | `scripts/build.py` | 수집 원본(`data/raw`) → 화면용 파일(`site/data`) |
@@ -40,6 +41,6 @@ cd site && python -m http.server
 
 ## 주의
 
-- 자금조달 런웨이는 영업활동현금흐름(LTM) 기준, CB 차환 수요는 별도 표시. 현금성자산은 유동 금융자산 + 장기금융상품.
+- 자금조달 런웨이는 영업활동 순유출 + 무형자산 취득(LTM) 기준, CB 차환 수요는 별도 표시. 일회성 취득은 `config/burn_adj.json`에서 제외. 현금성자산은 유동 금융자산 + 장기금융상품.
 - 오버행 잔액·전환가·리픽싱 하한은 DART 공시 문서 파싱 결과라 일부 누락·오류 가능. 투자 판단 전 원문 확인.
 - 데이터: Yahoo Finance, OpenDART, Google 뉴스.

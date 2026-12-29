@@ -18,6 +18,7 @@ FIN = load(p(RAW, 'fin.json'), {})
 IPO_RAW = load(p(RAW, 'ipo.json'), {})
 IPO_OV = load(p(CFG, 'ipo_overrides.json'), {})
 KDR = {'코오롱티슈진': 5}
+BADJ = {x['co']: x for x in load(p(CFG, 'burn_adj.json'), {'items': []})['items']}  # 일회성 무형자산 취득 제외
 OVM = load(p(CFG, 'overhang_manual.json'), {'rows': [], 'fix': {}})
 CBB = load(p(RAW, 'cbbal.json'), {})
 FNOTE = load(p(RAW, 'finnote.json'), {})  # 주석 기반 비유동 FVPL 중 채권·펀드류, 분기 후 기술료 수령 (scripts/finnote.py)
@@ -136,6 +137,45 @@ def rows_pick(rows, sj, ids=(), names=(), field='thstrm_amount'):
     return None
 
 
+INTAN = re.compile(r'(?:무형자산|개발비|\(무형\)).*(?:취득|증가|지출)|취득중인무형자산')
+INTAN_NO = re.compile(r'처분|상각|손상|감액|폐기|조정|경상|환입|환급|보조금|미지급|선급|차입원가|유ㆍ무형|유·무형')
+
+
+def intangible_out(rows):
+    """현금흐름표의 무형자산(개발비 포함) 취득 현금유출 합계(원). 회사마다 부호가 달라 절댓값으로 더한다. 자료 없으면 None."""
+    if not rows:
+        return None
+    t = 0.0
+    for r in rows:
+        nm = re.sub(r'\s', '', r['account_nm'] or '')
+        if r['sj_div'] == 'CF' and INTAN.search(nm) and not INTAN_NO.search(nm):
+            t += abs(num(r['thstrm_amount']) or 0)
+    return t
+
+
+def intangible_ltm(cur, prev_same, fy, fy_prev, months):
+    """최근 1년 무형자산 취득(억원), 확인 필요 사유. 연간 금액이 9개월 누적보다 작으면 LTM 대신 올해 누적을 쓴다."""
+    c, p0, a, a0 = (intangible_out(x) for x in (cur, prev_same, fy, fy_prev))
+    if c is None:
+        return 0.0, None
+    e = 1e8
+    if months == 12:
+        v = c
+    elif a is None or p0 is None:
+        v = c * 12 / months
+    else:
+        v = a - p0 + c
+    surge = (months < 12 and p0 is not None and c >= 30 * e and c > 2 * p0) or (a0 is not None and v >= 30 * e and v > 2 * a0)
+    why = '무형자산 취득 급증(일회성 여부 확인)' if surge else None
+    if not surge and months < 12 and c == 0 and p0 == 0 and v >= 30 * e:
+        why = '무형자산 취득이 작년 4분기에 몰림(일회성 여부 확인)'
+    if months < 12 and a is not None and p0 is not None and a < p0 * 0.98:
+        v = c if surge else c * 12 / months
+        if v >= 10 * e:
+            why = (why + ' · ' if why else '') + '연간 공시액이 전년 동기 누적보다 작음'
+    return v / e, why
+
+
 INC = re.compile(r'현금|금융상품|금융자산|투자자산|단기투자|예치|예금|신탁|수익증권|채무증권|당기손익|상각후원가')
 EXC = re.compile(r'매출채권|파생|대여금|미수|선급|비금융|채권|법인세|보증금|관계기업|종속|공동기업|리스')
 
@@ -238,8 +278,21 @@ def build_fund(asof, summ):
         ann = o * 12 / MONTHS[rc] if o is not None else None
         basis = 'LTM' if ltm is not None else ('연환산' if ann is not None else None)
         oo = ltm if ltm is not None else ann
-        burn = -oo / 1e8 if (oo is not None and oo < 0) else 0
-        burnA = -ann / 1e8 if (ann is not None and ann < 0) else 0
+        # 연 소진 = 영업활동 순유출 + 무형자산 취득(자산으로 처리한 개발비·기술료). 둘 다 현금흐름표 숫자
+        fy_ = y - 1 if rc != '11011' else y
+        intan, intwhy = intangible_ltm(cur, f.get('prev_same'), fyp, f.get(f'fy{fy_ - 1}'), MONTHS[rc])
+        adj = BADJ.get(u['name']); adjn = None
+        if adj and T.isoformat() <= adj['until']:
+            intan = max(intan - adj['oneoff'], 0); adjn = adj['note']; intwhy = None
+        if intwhy and '일회성' in intwhy and oo is not None and oo >= 0:
+            intwhy += ' — 영업활동 흑자라 소진액에는 넣지 않음'; intan_b = 0  # 품목 인수 등으로 흑자 회사가 현금 부족으로 잡히는 것 방지
+        else:
+            intan_b = intan
+        burnOp = -oo / 1e8 if (oo is not None and oo < 0) else 0
+        burn = max(-oo / 1e8 + intan_b, 0) if oo is not None else 0
+        intanA = (intangible_out(cur) or 0) / 1e8 * 12 / MONTHS[rc]
+        burnA = max(-ann / 1e8 + (intanA if intan_b else 0), 0) if ann is not None else 0
+        runop = None
         eq = rows_pick(cur, ('BS',), EQ_IDS, EQ_NM)
         cbc = (rows_pick(cur, ('BS',), ('dart_CurrentPortionOfConvertibleBonds',), ('유동성전환사채', '전환사채(유동)')) or 0) / 1e8
         cbn = (rows_pick(cur, ('BS',), ('dart_ConvertibleBonds',), ('전환사채', '비유동전환사채')) or 0) / 1e8
@@ -369,6 +422,7 @@ def build_fund(asof, summ):
             refi = 0 if (ratio is not None and ratio >= 1) else cbc
         liq = cash / 1e8 + post
         run = liq / (burn / 12) if burn > 0 else None
+        runop = liq / (burnOp / 12) if burnOp > 0 else None
         runcb = max((liq - refi) / (burn / 12), 0) if burn > 0 else None
         op = max(burn - liq, 0)
         tags = []
@@ -387,9 +441,12 @@ def build_fund(asof, summ):
             tags.append('조달 공백')
         if burn > 0 and maj is not None and maj < 15:
             tags.append('최대주주 지분 낮음')
+        if intwhy:
+            tags.append('소진액 확인 필요')
         mc = sc.get('mc')
         rows.append({'n': u['name'], 'c': u['code'], 'i': u['sec'], 'mc': round(mc / 1e8) if mc else None, 'px': px,
                      'period': f'{y}.{PEND[rc][:2]}', 'cash': round(cash / 1e8), 'post': round(post), 'ms': round(msa), 'msl': [[x['d'], x['t'], round(x['a'] / 1e8), dart_url(x['r'])] for x in ms], 'fvn': fvnote, 'ext': round(ext / 1e8), 'li': litems,
+                     'burnOp': round(burnOp), 'ocf': round(oo / 1e8) if oo is not None else None, 'intan': round(intan), 'intwhy': intwhy, 'adjn': adjn, 'runop': round(runop, 1) if runop is not None else None,
                      'burn': round(burn), 'burnA': round(burnA), 'basis': basis,
                      'run': round(run, 1) if run is not None else None, 'runcb': round(runcb, 1) if runcb is not None else None,
                      'cbc': round(cbc), 'cbn': round(cbn), 'refi': round(refi), 'ratio': round(ratio * 100) if ratio else None,
