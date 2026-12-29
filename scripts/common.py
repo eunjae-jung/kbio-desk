@@ -138,8 +138,19 @@ def doctext(rcp, maxn=3):
     if _DOC_CACHE is None:
         _DOC_CACHE = load(p(RAW, 'docs.json'), {})
     key = f'{rcp}:{maxn}'
-    if key in _DOC_CACHE:
+    if len(_DOC_CACHE.get(key) or '') >= 200:
         return _DOC_CACHE[key]
+    t = ''
+    for i in range(4):  # DART가 간헐적으로 빈 화면을 주므로, 비어 있으면 다시 받고 빈 결과는 캐시하지 않는다
+        t = _doc_once(rcp, maxn)
+        if len(t) >= 200:
+            _DOC_CACHE[key] = t
+            return t
+        time.sleep(1.5 * (i + 1))
+    return t
+
+
+def _doc_once(rcp, maxn):
     m = _dec(_raw(f'https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rcp}'))
     nodes = re.findall(
         r"node\d\['rcpNo'\] = \"(\d+)\";\s*node\d\['dcmNo'\] = \"(\d+)\";\s*node\d\['eleId'\] = \"(\d+)\";"
@@ -150,11 +161,14 @@ def doctext(rcp, maxn=3):
             nodes = [v.groups()]
     t = ''
     for r, d, e, o, l, dtd in nodes[:maxn]:
-        t += _clean(_dec(_raw(
-            f'https://dart.fss.or.kr/report/viewer.do?rcpNo={r}&dcmNo={d}&eleId={e}&offset={o}&length={l}&dtd={dtd}')))
-    t = t[:20000]
-    _DOC_CACHE[key] = t
-    return t
+        for i in range(4):
+            x = _clean(_dec(_raw(
+                f'https://dart.fss.or.kr/report/viewer.do?rcpNo={r}&dcmNo={d}&eleId={e}&offset={o}&length={l}&dtd={dtd}')))
+            if len(x.strip()) >= 30:
+                break
+            time.sleep(1 + i)  # 섹션 하나만 비어 오는 경우가 있어 그 섹션만 다시 받는다
+        t += x
+    return t[:20000]
 
 
 def save_doc_cache():

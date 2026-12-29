@@ -22,6 +22,7 @@ BADJ = {x['co']: x for x in load(p(CFG, 'burn_adj.json'), {'items': []})['items'
 OVM = load(p(CFG, 'overhang_manual.json'), {'rows': [], 'fix': {}})
 CBB = load(p(RAW, 'cbbal.json'), {})
 FNOTE = load(p(RAW, 'finnote.json'), {})  # 주석 기반 비유동 FVPL 중 채권·펀드류, 분기 후 기술료 수령 (scripts/finnote.py)
+CEV = load(p(RAW, 'cashev.json'), {})  # 결산 이후 납입 결과·자기사채 매도/취득 (scripts/cashev.py)
 LKU = load(p(RAW, 'lockup.json'), {})  # IPO 의무보유 물량 (scripts/lockup.py)  # 정기보고서 미상환 CB·BW 잔액 (scripts/cbbal.py)  # 보통주 1주 = KDR 5주
 
 MINOR = re.compile(r'분기보고서|반기보고서|사업보고서|기업설명회|대량보유|소유상황|소유주식|대규모기업집단|공정거래|지급수단|지속가능|권리락|매매거래정지|본점|주식매수선택권|자기주식|기업지배구조|감사보고서|정정신고서제출요구|기타경영사항\(자율공시\)\(투자설명회')
@@ -245,6 +246,143 @@ def parse_fix(fx):
     return out
 
 
+DEBT_NM = re.compile(r'차입금|차입부채|차입|사채|유동성장기부채')
+DEBT_X = re.compile(r'전환|교환|신주인수|리스|파생|할인|우선주|비유동|현재가치|상환할증|이자')
+
+
+def short_debt(rows):
+    """유동부채 중 차입금·일반사채(1년 안에 갚거나 연장해야 하는 돈). CB·BW·EB·리스는 제외"""
+    sec = None; xs = []
+    for r in rows or []:
+        if r['sj_div'] != 'BS':
+            continue
+        aid = r['account_id']; nm = re.sub(r'\s', '', r['account_nm'] or '')
+        if aid == 'ifrs-full_CurrentLiabilities' or nm == '유동부채':
+            sec = 'C'; continue
+        if aid in ('ifrs-full_NoncurrentLiabilities', 'ifrs-full_Equity') or nm in ('비유동부채', '자본'):
+            sec = None
+        v = num(r['thstrm_amount']) or 0
+        if sec == 'C' and v > 0:
+            xs.append((nm, v, bool(DEBT_NM.search(nm)) and not DEBT_X.search(nm.replace('비유동차입금(사채포함)의유동성대체부분', '유동성차입금'))))
+    tot = 0
+    for i, (nm, v, ok) in enumerate(xs):
+        if not ok:
+            continue
+        acc = 0; head = False
+        for _, w, _ in xs[i + 1:i + 8]:  # 바로 아래 세부 항목들의 합과 같으면 소계 행이므로 건너뜀
+            acc += w
+            if abs(acc - v) <= max(v * 0.0001, 2):
+                head = True
+        if not head:
+            tot += v
+    return tot
+
+
+def near(a, b):
+    return bool(a and b and abs(a / b - 1) <= 0.02)
+
+
+def cash_events(corp, f, pend):
+    """결산일 이후 현금 증감. 납입이 공시로 확인된 돈만 in 에 넣고, 납입일이 남은 것은 plan, 납입일이 지났는데 결과 공시가 없는 것은 chk."""
+    now = T.isoformat()
+    ev = [o for o in (CEV.get(corp) or {}).values() if not o.get('wd')]
+    wd = [o for o in (CEV.get(corp) or {}).values() if o.get('wd')]
+    ev.sort(key=lambda o: (o['d'], o['r']))
+    dec = {o['r']: o for o in ev if o['k'] == 'dec'}
+    # 납입 결과: 정정공시와 '발행실적보고서'가 같은 건을 두 번 알리므로 금액·종류가 같고 날짜가 가까우면 하나로
+    res = []
+    for o in sorted([o for o in ev if o['k'] == 'res' and o.get('a') and o.get('pd')], key=lambda o: (bool(o.get('rep')), o['d'])):
+        dup = next((x for x in res if x['sk'] == o['sk'] and near(x['a'], o['a']) and
+                    (x['pd'] == o['pd'] and x['d'] != o['d'] or (o.get('rep') and abs((date.fromisoformat(x['pd']) - date.fromisoformat(o['pd'])).days) <= 15))), None)
+        if dup:
+            continue
+        res.append(dict(o))
+    out = {'in': [], 'out': [], 'plan': [], 'chk': [], 'bought': 0}
+    for o in res:
+        if pend < o['pd'] <= now and not o.get('nc'):
+            out['in'].append({'k': o['sk'], 'a': o['a'], 'd': o['pd'], 'r': o['r'], 't': '납입 완료'})
+    # 발행 결정 중 아직 결과 공시가 없는 것
+    left = list(res)
+    D_ = [(k, num(c.get('bd_fta')), ymd(c.get('bddd')), ymd(c.get('pymd')), c['rcept_no'], False)
+          for key, k in (('cb', 'CB'), ('bw', 'BW'), ('eb', 'EB')) for c in f.get(key, []) or []]
+    for c in f.get('ri', []) or []:
+        a = sum(num(c.get(k)) or 0 for k in ('fdpp_fclt', 'fdpp_bsninh', 'fdpp_op', 'fdpp_dtrp', 'fdpp_ocsa', 'fdpp_etc'))
+        x = dec.get(c['rcept_no']) or {}
+        D_.append(('유증', a, ymd(c['rcept_no'][:8]), x.get('pd'), c['rcept_no'], bool(x.get('nc'))))
+    for k, a, bd, pay, r, nc in D_:
+        if not a or nc or not (pay or bd) or (pay or bd) <= pend:
+            continue
+        hit = next((o for o in left if o['sk'] == k and (k == '유증' or o['d'] >= (bd or '')) and (near(o['a'], a) or near(o.get('plan'), a) or (k != '유증' and o.get('bd') == bd))), None)
+        if hit:
+            left.remove(hit)
+            continue
+        grp = [o for o in left if o['sk'] == k and o['pd'] == pay]
+        if len(grp) > 1 and near(sum(o['a'] for o in grp), a):  # 결정은 한 건, 결과는 주식 종류별로 나뉜 경우
+            left = [o for o in left if o not in grp]
+            continue
+        out['plan' if (pay and pay > now) else 'chk'].append({'k': k, 'a': a, 'd': pay or bd, 'r': r, 't': '납입 예정' if (pay and pay > now) else '납입 결과 공시 없음'})
+    # 자기사채 매도·취득: 정정은 (회차, 결정일)이 같은 마지막 공시, 결정 공시와 취득 공시는 회차·금액으로 하나로
+    for typ in ('sell', 'buy'):
+        last = {}
+        for o in ev:
+            if o['k'] == typ and o.get('a') and (o.get('pd') or o['d'] > pend) and not o.get('nc'):
+                last[(o['sk'], o.get('no'), o.get('dd') or o.get('pd'), o['a'] if typ == 'sell' or not o.get('dd') else 0)] = o
+        xs = list(last.values())
+        done = [o for o in xs if not o.get('plan')]
+        for o in xs:
+            if o.get('plan') and any(x.get('no') == o.get('no') and near(x['a'], o['a']) for x in done):
+                continue
+            if any(w['k'] == typ and w.get('no') in (None, o.get('no')) and w['d'] >= o['d'] and (date.fromisoformat(w['d']) - date.fromisoformat(o['d'])).days <= 30 for w in wd):
+                continue
+            if o.get('pd') and o['pd'] <= pend:
+                continue
+            nm = f"자기 {o['sk']}{' ' + o['no'] + '회' if o.get('no') else ''} {'재매각' if typ == 'sell' else '취득'}"
+            y = {'k': nm, 'a': o['a'], 'd': o.get('pd') or o['d'], 'r': o['r'], 't': '대금 수령' if typ == 'sell' else '지급'}
+            if not o.get('pd') or o['pd'] > now:
+                y['t'] = ('수령' if typ == 'sell' else '지급') + (' 예정' if o.get('pd') else '일 미정'); y['neg'] = typ == 'buy'; out['plan'].append(y)
+            else:
+                out['in' if typ == 'sell' else 'out'].append(y)
+                if typ == 'buy' and o['sk'] == 'CB':
+                    out['bought'] += o.get('face') or o['a']
+    return out
+
+
+OTH = re.compile(r'단기차입금증가결정|자기주식처분결정|유형자산(?:양도|처분)결정|타법인주식및출자증권(?:양도|처분)결정|영업양도결정|마일스톤|기술료|계약금수령')
+
+
+def other_ev(corp, pend):
+    """현금에 자동 반영하지 않는 결산 이후 공시(차입·자산매각·기술료 등). 링크만 보여준다."""
+    out = []; seen = set()
+    for x in sorted(DISC.get(corp, []), key=lambda x: x['d'], reverse=True):
+        t = re.sub(r'\s', '', x['t'])
+        m = OTH.search(t)
+        if x['d'] <= pend or not m or '철회' in t or '자회사' in t:
+            continue
+        nm = m.group(0).replace('결정', '').replace('주식및출자증권', ' 지분 ').replace('및', '·')
+        if t.startswith('[') and nm in seen:
+            continue
+        seen.add(nm); out.append({'t': nm, 'd': x['d'], 'u': dart_url(x['r'])})
+    return out[:6]
+
+
+def cf_out(xs):
+    return [{'k': x['k'], 'a': round(x['a'] / 1e8, 1), 'd': x['d'], 't': x['t'], 'u': dart_url(x['r'])} | ({'neg': True} if x.get('neg') else {}) for x in sorted(xs, key=lambda x: x['d'])]
+
+
+def coverage():
+    """조달 공시 원문 건수와 수집 건수 대조. 부족하면 화면 하단에 경고."""
+    cut = (T - timedelta(days=365 * 3)).isoformat(); out = []
+    for u in U:
+        f = FIN.get(u['corp'])
+        if not isinstance(f, dict) or 'cur' not in f:
+            continue
+        for key, pat, nm in (('cb', r'전환사채권발행결정', 'CB'), ('bw', r'신주인수권부사채권발행결정', 'BW'), ('eb', r'교환사채권발행결정', 'EB'), ('ri', r'유(무)?상증자결정', '유증')):
+            n = sum(1 for x in DISC.get(u['corp'], []) if x['d'] >= cut and re.search(r'^주요사항보고서\(' + pat, re.sub(r'\s', '', x['t'])) and '자회사' not in x['t'])
+            if n > len(f.get(key) or []):
+                out.append({'n': u['name'], 'k': nm, 'disc': n, 'got': len(f.get(key) or [])})
+    return out
+
+
 def build_fund(asof, summ):
     by_code = {c['c']: c for c in summ}
     ipo = load(p(SITE, 'ipo.json'), [])
@@ -314,6 +452,8 @@ def build_fund(asof, summ):
             raises.append({'d': ymd(c.get('bddd')), 'k': 'CB', 'a': num(c.get('bd_fta')), 'p': num(c.get('cv_prc')), 'h': c.get('bdis_mthn') or '', 'r': c['rcept_no']})
         for c in f.get('bw', []):
             raises.append({'d': ymd(c.get('bddd')), 'k': 'BW', 'a': num(c.get('bd_fta')), 'p': num(c.get('ex_prc')), 'h': c.get('bdis_mthn') or '', 'r': c['rcept_no']})
+        for c in f.get('eb', []):
+            raises.append({'d': ymd(c.get('bddd')), 'k': 'EB', 'a': num(c.get('bd_fta')), 'p': num(c.get('ex_prc')), 'h': c.get('bdis_mthn') or '', 'r': c['rcept_no']})
         for c in f.get('ri', []):
             a = sum(num(c.get(k)) or 0 for k in ('fdpp_fclt', 'fdpp_bsninh', 'fdpp_op', 'fdpp_dtrp', 'fdpp_ocsa', 'fdpp_etc'))
             raises.append({'d': ymd(c['rcept_no'][:8]), 'k': '유증', 'a': a or None, 'p': None, 'h': c.get('ic_mthn') or '', 'r': c['rcept_no']})
@@ -322,7 +462,8 @@ def build_fund(asof, summ):
             raises.append({'d': ip['listed'], 'k': 'IPO', 'a': None, 'p': ip['price'], 'h': '공모', 'r': ip.get('r', '')})
         raises = sorted([r for r in raises if r['d']], key=lambda r: r['d'], reverse=True)
         pend = f'{y}-{PEND[rc]}'
-        post = sum((r['a'] or 0) for r in raises if r['d'] > pend and r['k'] in ('CB', 'BW', '유증')) / 1e8
+        cf = cash_events(u['corp'], f, pend)
+        post = sum(x['a'] for x in cf['in']) / 1e8 - sum(x['a'] for x in cf['out']) / 1e8
         ms = [x for x in (fn.get('ms') or []) if x['d'] > pend]
         msa = sum(x['a'] for x in ms) / 1e8
         post += msa
@@ -419,8 +560,9 @@ def build_fund(asof, summ):
         ratio = px / ref if (px and ref) else None
         refi = 0
         if cbc > 0:
-            refi = 0 if (ratio is not None and ratio >= 1) else cbc
-        liq = cash / 1e8 + post
+            refi = 0 if (ratio is not None and ratio >= 1) else max(cbc - cf['bought'] / 1e8, 0)  # 결산 뒤 이미 되산 CB는 제외
+        liq = max(cash / 1e8 + post, 0)
+        debt = short_debt(cur)
         run = liq / (burn / 12) if burn > 0 else None
         runop = liq / (burnOp / 12) if burnOp > 0 else None
         runcb = max((liq - refi) / (burn / 12), 0) if burn > 0 else None
@@ -441,11 +583,13 @@ def build_fund(asof, summ):
             tags.append('조달 공백')
         if burn > 0 and maj is not None and maj < 15:
             tags.append('최대주주 지분 낮음')
+        if cash / 1e8 + post < 0:
+            tags.append('결산 후 현금 확인')  # 결산 뒤 되산 CB 가 현금보다 많음 → 차입·자산매각 등 다른 자금원을 봐야 함
         if intwhy:
             tags.append('소진액 확인 필요')
         mc = sc.get('mc')
         rows.append({'n': u['name'], 'c': u['code'], 'i': u['sec'], 'mc': round(mc / 1e8) if mc else None, 'px': px,
-                     'period': f'{y}.{PEND[rc][:2]}', 'cash': round(cash / 1e8), 'post': round(post), 'ms': round(msa), 'msl': [[x['d'], x['t'], round(x['a'] / 1e8), dart_url(x['r'])] for x in ms], 'fvn': fvnote, 'ext': round(ext / 1e8), 'li': litems,
+                     'period': f'{y}.{PEND[rc][:2]}', 'cash': round(cash / 1e8), 'post': round(post), 'ms': round(msa), 'cfi': cf_out(cf['in']), 'cfo': cf_out(cf['out']), 'cfp': cf_out(cf['plan']), 'cfq': cf_out(cf['chk']), 'debt': round(debt / 1e8), 'oth': other_ev(u['corp'], pend), 'msl': [[x['d'], x['t'], round(x['a'] / 1e8), dart_url(x['r'])] for x in ms], 'fvn': fvnote, 'ext': round(ext / 1e8), 'li': litems,
                      'burnOp': round(burnOp), 'ocf': round(oo / 1e8) if oo is not None else None, 'intan': round(intan), 'intwhy': intwhy, 'adjn': adjn, 'runop': round(runop, 1) if runop is not None else None,
                      'burn': round(burn), 'burnA': round(burnA), 'basis': basis,
                      'run': round(run, 1) if run is not None else None, 'runcb': round(runcb, 1) if runcb is not None else None,
@@ -481,7 +625,10 @@ def build_fund(asof, summ):
             shs = m['amt'] * 1e8 / m['cp']
             ovh.append({**m, 'src': m.get('src', '조정'), 'code': u['code'], 'atfloor': bool(m.get('floor') and m['cp'] <= m['floor'] * 1.001),
                         'gap': round((px / m['cp'] - 1) * 100, 1) if px else None, 'dil': round(shs / sh_out * 100, 2) if sh_out else None, 'pref': True})
-    save(p(SITE, 'fund.json'), {'n': len(rows), 'rows': rows})
+    cov = coverage()
+    if cov:
+        log('경고: 공시보다 수집이 적음', len(cov), cov[:10])
+    save(p(SITE, 'fund.json'), {'n': len(rows), 'rows': rows, 'cov': cov})
     save(p(SITE, 'cb.json'), ovh)
     log('fund', len(rows), 'overhang rows', len(ovh))
 

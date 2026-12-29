@@ -293,7 +293,7 @@ def fin_one(u):
                 d['prev_same'] = rows
     bgn = (t - timedelta(days=365 * 3 + 7)).strftime('%Y%m%d')
     end = t.strftime('%Y%m%d')
-    for ep, key in (('cvbdIsDecsn', 'cb'), ('bdwtIsDecsn', 'bw'), ('piicDecsn', 'ri')):
+    for ep, key in (('cvbdIsDecsn', 'cb'), ('bdwtIsDecsn', 'bw'), ('exbdIsDecsn', 'eb'), ('piicDecsn', 'ri')):
         d[key] = api(ep, corp_code=corp, bgn_de=bgn, end_de=end).get('list', []) or []
     # 유무상증자결정은 별도 API. 유상 부분 필드가 piic_ 로 시작하므로 접두어를 떼어 유상증자(ri)와 같은 모양으로 합친다
     for x in api('pifricDecsn', corp_code=corp, bgn_de=bgn, end_de=end).get('list', []) or []:
@@ -324,7 +324,7 @@ def fin(incremental=False):
     since = store.get('_asof', '0000-00-00')
     if incremental:
         disc = load(p(RAW, 'disc.json'), {})
-        todo = [u for u in U if u['corp'] not in store or
+        todo = [u for u in U if 'eb' not in (store.get(u['corp']) or {}) or  # 교환사채 항목이 없는 예전 자료는 한 번 다시 받음
                 any(x['d'] >= since and FUND_EV.search(x['t']) for x in disc.get(u['corp'], []))]
     else:
         todo = list(U)
@@ -337,6 +337,8 @@ def fin(incremental=False):
     store['_asof'] = today().isoformat()
     save(p(RAW, 'fin.json'), store)
     save_doc_cache()
+    import cashev
+    cashev.main()  # 결산 이후 납입 결과·자기사채 매도/취득
     log('fin done', sum(1 for v in store.values() if isinstance(v, dict) and 'period' in v))
 
 
