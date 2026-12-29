@@ -48,7 +48,7 @@ nav button[aria-selected=true]{color:var(--ink);border-color:var(--acc)}
 <header class="wrap">
   <div class="brand">
     <div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg></div>
-    <div><small>KIP 바이오 데스크 · <span id="gen">매일 자동 갱신</span></small><b>K-바이오·헬스케어 <span id="ncos">326</span></b></div>
+    <div><small>KIP 바이오 데스크 · <span id="gen">매일 자동 갱신</span></small><b>K-바이오·헬스케어</b></div>
   </div>
 </header>
 <div class="top"><div class="wrap">
@@ -663,7 +663,7 @@ function rCo(){
   if(dl.length)h+=`<div class="blk"><h3>기술거래</h3>${dl.map(d=>`<div class="ev"><div class="d">${esc(d.date.slice(2).replace(/-/g,'.'))}<small>${esc(d.dir)}</small></div><div><div class="meta" style="margin:0 0 3px"><span>${d.dir==='도입'?'←':'→'} ${esc(d.partner)}</span></div><b>${esc(d.asset)}</b><p>${esc(d.total)}${d.up?' · '+esc(d.up):''} · <a href="${esc(d.url)}" target="_blank" rel="noopener">출처</a></p></div></div>`).join('')}</div>`;
   if(up.length)h+=`<div class="blk"><h3>다가오는 일정</h3>${up.map(e=>`<div class="ev"><div class="d">${esc(e[0])}<small>${esc(e[1])}</small></div><div><b>${esc(e[3])}</b><p>${esc(e[4])} · ${esc(e[5])}</p></div></div>`).join('')}</div>`;
   if(c){const ds=(c.full||c.disclosures).filter(d=>!MINOR.has(d.k)).slice(0,10);h+=`<div class="blk"><h3>최근 주요 공시</h3><ul class="feed" id="codisc">${ds.map(d=>fD(d,false)).join('')||'<li class="empty">없음</li>'}</ul></div><div class="blk"><h3>최근 뉴스</h3><ul class="feed">${c.news.slice(0,6).map(x=>fN(x,false)).join('')||'<li class="empty">'+(c.w?'최근 30일 뉴스 없음':'뉴스는 관심 종목(config/universe.json의 watch)만 수집')+'</li>'}</ul></div>`}
-  else h+=`<p class="note">이 회사는 326개 유니버스 밖이라 주가·공시가 없어요(딜·IPO 기록만 표시).</p>`;
+  else h+=`<p class="note">이 회사는 대시보드 대상 종목 밖이라 주가·공시가 없어요(딜·IPO 기록만 표시).</p>`;
   $('cobody').innerHTML=h;
   if(c){seg($('coper'),[['1년','1년'],['3년','3년'],['5년','5년']],coper,v=>{coper=v;drawCo()});drawCo()}
 }
@@ -699,7 +699,7 @@ Promise.all([J('summary.json'),J('fund.json').catch(()=>null),J('cb.json'),J('ip
   const byN=Object.fromEntries(CS.map(c=>[c.code,c]));
   if(FD){const BASE=p=>{const [y,m]=p.split('.').map(Number);return new Date(y,m,0)};FD.rows.forEach(r=>{r.r1y=byN[r.c]?.r?.['1년']??null;if(r.run!=null&&r.period){const d=BASE(r.period);d.setMonth(d.getMonth()+Math.min(Math.floor(r.run),600));r.when=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')}})}
   try{if(!localStorage.getItem('kbio_watch')){WL=new Set(CS.filter(c=>c.w).map(c=>c.name));saveWL()}}catch(e){WL=new Set(CS.filter(c=>c.w).map(c=>c.name))}
-  $('gen').textContent='갱신 '+sm.generated+' · 주가 '+sm.asof+' 종가'+(sm.idx_asof&&sm.idx_asof<sm.asof?' · 지수 '+sm.idx_asof+'(지연)':'');$('ncos').textContent=CS.length;
+  $('gen').textContent='갱신 '+sm.generated+' · 주가 '+sm.asof+' 종가'+(sm.idx_asof&&sm.idx_asof<sm.asof?' · 지수 '+sm.idx_asof+'(지연)':'');
   applyView();buildIdx();on=VIEW.slice(0,5).map(c=>c.code);autoBench();
   show(location.hash.slice(1));
 }).catch(()=>{document.querySelector('main').insertAdjacentHTML('afterbegin','<p class="empty">데이터를 불러오지 못했습니다. 새로고침해 주세요.</p>')});
